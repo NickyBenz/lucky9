@@ -1,0 +1,106 @@
+const API = "/api/v1";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (!headers.has("X-Actor-Source")) headers.set("X-Actor-Source", "admin_web");
+  if (init?.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const res = await fetch(`${API}${path}`, { ...init, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const message = data?.error?.message || `Request failed (${res.status})`;
+    const err = new Error(message) as Error & { code?: string; status?: number };
+    err.code = data?.error?.code;
+    err.status = res.status;
+    throw err;
+  }
+  return data as T;
+}
+
+export const api = {
+  health: () => request<{ status: string; mongo: boolean; ai_configured: boolean }>("/health"),
+  cars: (params?: Record<string, string>) => {
+    const q = params ? `?${new URLSearchParams(params)}` : "";
+    return request<{ cars: import("./types").Car[] }>(`/cars${q}`);
+  },
+  stats: (params?: Record<string, string>) => {
+    const q = params ? `?${new URLSearchParams(params)}` : "";
+    return request<import("./types").InventoryStats>(`/cars/stats${q}`);
+  },
+  car: (id: string) =>
+    request<{ car: import("./types").Car; status_history: import("./types").StatusHistory[]; work_order: import("./types").WorkOrder | null }>(
+      `/cars/${id}`,
+    ),
+  drivers: () => request<{ drivers: import("./types").Driver[] }>("/drivers"),
+  detailers: () => request<{ detailers: import("./types").Detailer[] }>("/detailers"),
+  workOrders: (params?: Record<string, string>) => {
+    const q = params ? `?${new URLSearchParams(params)}` : "";
+    return request<{ work_orders: import("./types").WorkOrder[] }>(`/work-orders${q}`);
+  },
+  workOrder: (id: string) => request<{ work_order: import("./types").WorkOrder }>(`/work-orders/${id}`),
+  tickTask: (wo: string, task: string, completed: boolean) =>
+    request<{ work_order: import("./types").WorkOrder }>(`/work-orders/${wo}/tasks/${task}`, {
+      method: "PATCH",
+      body: JSON.stringify({ completed }),
+    }),
+  completeWorkOrder: (id: string) => request(`/work-orders/${id}/complete`, { method: "POST" }),
+  requestPhoto: (wo: string, prompt: string) =>
+    request(`/work-orders/${wo}/photo-requests`, { method: "POST", body: JSON.stringify({ prompt, requested_by: "admin" }) }),
+  simulateRandomPhoto: () => request("/photo-requests/simulate-random", { method: "POST" }),
+  sendToDetailer: (carId: string, detailer_id: string, reason: string) =>
+    request(`/cars/${carId}/send-to-detailer`, { method: "POST", body: JSON.stringify({ detailer_id, reason }) }),
+  assignDriver: (carId: string, driver_id: string) =>
+    request(`/cars/${carId}/assign-driver`, { method: "POST", body: JSON.stringify({ driver_id }) }),
+  returnCar: (carId: string) => request(`/cars/${carId}/return-car`, { method: "POST" }),
+  financials: (period: string) => request<import("./types").MarginsSummary>(`/financials?period=${period}`),
+  carFinancials: (carId: string, period: string) => request<import("./types").FinancialRow>(`/financials/${carId}?period=${period}`),
+  logCost: (payload: Record<string, unknown>) => request("/financials/costs", { method: "POST", body: JSON.stringify(payload) }),
+  resetDemo: () => request("/demo/reset", { method: "POST" }),
+  agentStatus: () => request<{ configured: boolean; model: string }>("/agent/status"),
+  carDescription: (payload: Record<string, unknown>) =>
+    request<{ description: string }>("/agent/car-description", { method: "POST", body: JSON.stringify(payload) }),
+};
+
+export function photoUrl(imageRef: string | null | undefined) {
+  if (!imageRef) return "";
+  return `/uploads/${imageRef}`;
+}
+
+export async function streamChat(
+  payload: Record<string, unknown>,
+  onEvent: (event: string, data: Record<string, unknown>) => void,
+) {
+  const res = await fetch(`${API}/agent/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Actor-Source": "admin_web" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.body) throw new Error("No stream");
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() || "";
+    for (const part of parts) {
+      const lines = part.split("\n");
+      let event = "message";
+      let data = "";
+      for (const line of lines) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        if (line.startsWith("data:")) data += line.slice(5).trim();
+      }
+      if (data) {
+        try {
+          onEvent(event, JSON.parse(data));
+        } catch {
+          onEvent(event, { raw: data });
+        }
+      }
+    }
+  }
+}

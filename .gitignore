@@ -1,0 +1,54 @@
+# Secrets
+.env
+.env.local
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.envrc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node / frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# iOS / Xcode
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xccheckout
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+ios/Lucky9Detailer/Lucky9Detailer.xcodeproj/project.xcworkspace/xcuserdata/
+ios/Lucky9Detailer/Lucky9Detailer.xcodeproj/xcuserdata/
+
+# Photo uploads (runtime)
+uploads/
+backend/uploads/
+backend/uploads_test/
+/data/uploads/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Docker
+mongo_data/
+uploads_data/

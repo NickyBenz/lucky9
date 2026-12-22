@@ -1,0 +1,10 @@
+bind = "0.0.0.0:8000"
+workers = 1
+threads = 16
+worker_class = "gthread"
+timeout = 120
+keepalive = 5
+graceful_timeout = 30
+accesslog = "-"
+errorlog = "-"
+capture_output = True

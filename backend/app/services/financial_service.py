@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+from typing import Any
+
+from app.auth.middleware import actor_source
+from app.errors import APIError, NotFoundError
+from app.repositories import cars, costs, financial_periods
+from app.services.catalog import get_enriched_car, list_enriched_cars
+from app.services.clock import demo_today, now_iso
+from app.services.event_bus import event_bus
+
+COST_FIELD = {
+    "servicing": "servicing",
+    "cleaning": "cleaning",
+    "repair": "other_operating",
+    "idle_maintenance": "idle_maintenance",
+    "insurance": "insurance",
+    "other_operating": "other_operating",
+}
+
+DEFAULT_PERIOD = "2026-11"
+VALID_PERIODS = {"2026-11", "2026-12"}
+
+
+def _recompute(doc: dict[str, Any]) -> dict[str, Any]:
+    doc["company_share"] = round(doc["gross_trip_revenue"] * 0.30)
+    doc["company_costs"] = (
+        doc.get("cleaning", 0)
+        + doc.get("servicing", 0)
+        + doc.get("idle_maintenance", 0)
+        + doc.get("insurance", 0)
+        + doc.get("other_operating", 0)
+    )
+    doc["margin"] = doc["company_share"] - doc["company_costs"]
+    doc["margin_pct"] = round(doc["margin"] / doc["company_share"], 4) if doc["company_share"] else None
+    return doc
+
+
+def _attach_car(doc: dict[str, Any]) -> dict[str, Any]:
+    car = get_enriched_car(doc["car_id"]) or {}
+    out = dict(doc)
+    out["plate"] = car.get("plate")
+    out["make"] = car.get("make")
+    out["model"] = car.get("model")
+    out["status"] = car.get("status")
+    out["status_label"] = car.get("status_label")
+    out["last_service_cost_hkd"] = car.get("last_service_cost_hkd")
+    out["next_service_due"] = car.get("next_service_due")
+    out["last_serviced_at"] = car.get("last_serviced_at")
+    out["service_overdue"] = car.get("service_overdue")
+    return out
+
+
+def period_rows(period: str) -> list[dict[str, Any]]:
+    if period not in VALID_PERIODS:
+        raise APIError(f"Unknown period {period}. Use 2026-11 or 2026-12.")
+    return [_attach_car(row) for row in financial_periods.list_period(period)]
+
+
+def margins_summary(period: str = DEFAULT_PERIOD) -> dict[str, Any]:
+    rows = period_rows(period)
+    total_revenue = sum(r["company_share"] for r in rows)
+    total_costs = sum(r["company_costs"] for r in rows)
+    total_margin = sum(r["margin"] for r in rows)
+    loss_making = [r for r in rows if r["margin"] < 0]
+    fleet = list_enriched_cars()
+    idle_ids = {c["car_id"] for c in fleet if c["status"] == "idle"}
+    in_use_ids = {c["car_id"] for c in fleet if c["status"] == "in_use"}
+    idle_rows = [r for r in rows if r["car_id"] in idle_ids]
+    in_use_rows = [r for r in rows if r["car_id"] in in_use_ids]
+    return {
+        "period": period,
+        "company_share_rate": 0.30,
+        "company_share_note": "Illustrative company share of 30% of Uber trip revenue — actual % to be confirmed",
+        "total_company_revenue": total_revenue,
+        "total_costs": total_costs,
+        "total_margin": total_margin,
+        "loss_making_count": len(loss_making),
+        "loss_making_cars": [
+            {"car_id": r["car_id"], "plate": r["plate"], "margin": r["margin"], "margin_pct": r["margin_pct"]}
+            for r in loss_making
+        ],
+        "cars": rows,
+        "in_use_comparison": in_use_rows,
+        "idle_maintenance": [
+            {
+                "car_id": r["car_id"],
+                "plate": r["plate"],
+                "idle_maintenance": r["idle_maintenance"],
+                "company_share": r["company_share"],
+                "margin": r["margin"],
+                "status": r["status"],
+            }
+            for r in idle_rows
+        ],
+        "idle_maintenance_total": sum(r["idle_maintenance"] for r in idle_rows),
+        "servicing": [
+            {
+                "car_id": r["car_id"],
+                "plate": r["plate"],
+                "servicing": r["servicing"],
+                "last_service_cost_hkd": r["last_service_cost_hkd"],
+                "next_service_due": r["next_service_due"],
+                "last_serviced_at": r["last_serviced_at"],
+                "service_overdue": r["service_overdue"],
+            }
+            for r in rows
+        ],
+        "demo_today": demo_today(),
+    }
+
+
+def car_financials(car_id: str, period: str = DEFAULT_PERIOD) -> dict[str, Any]:
+    car = cars.get(car_id)
+    if not car:
+        raise NotFoundError(f"Car {car_id} was not found")
+    row = financial_periods.get(car_id, period)
+    if not row:
+        raise NotFoundError(f"No financials for {car_id} in {period}")
+    attached = _attach_car(row)
+    attached["cost_log"] = costs.list_all({"car_id": car_id, "period": period})
+    attached["company_share_note"] = "Illustrative company share of 30% of Uber trip revenue — actual % to be confirmed"
+    return attached
+
+
+def log_cost(
+    car_id: str,
+    category: str,
+    amount_hkd: float,
+    date: str | None = None,
+    note: str | None = None,
+    period: str | None = None,
+) -> dict[str, Any]:
+    car = cars.get(car_id)
+    if not car:
+        raise NotFoundError(f"Car {car_id} was not found")
+    if amount_hkd <= 0:
+        raise APIError("amount_hkd must be greater than 0")
+    if category not in COST_FIELD:
+        raise APIError(f"Invalid cost category {category}")
+    period = period or "2026-12"
+    if period not in VALID_PERIODS:
+        raise APIError(f"Unknown period {period}")
+    date = date or demo_today()
+    record = {
+        "cost_id": costs.next_id(),
+        "car_id": car_id,
+        "category": category,
+        "amount_hkd": amount_hkd,
+        "date": date,
+        "note": note,
+        "source": actor_source(),
+        "period": period,
+        "logged_at": now_iso(),
+    }
+    costs.insert(record)
+    row = financial_periods.get(car_id, period)
+    if not row:
+        raise NotFoundError(f"No financials for {car_id} in {period}")
+    field = COST_FIELD[category]
+    row[field] = (row.get(field) or 0) + amount_hkd
+    financial_periods.save(_recompute(row))
+    if category == "servicing":
+        cars.patch(car_id, {"last_service_cost_hkd": amount_hkd, "last_serviced_at": date})
+    updated = car_financials(car_id, period)
+    event_bus.publish("cost.logged", {"cost": record, "financials": updated})
+    event_bus.publish("car.updated", {"car": get_enriched_car(car_id)})
+    return {"ok": True, "cost": record, "financials": updated}
