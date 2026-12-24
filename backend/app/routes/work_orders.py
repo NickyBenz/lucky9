@@ -8,6 +8,7 @@ from app.services.work_order_service import (
     get_work_order,
     list_work_orders,
     reject_car,
+    remove_task,
     set_task,
     sign_off_car,
 )
@@ -48,6 +49,11 @@ def complete(work_order_id: str):
 def post_task(work_order_id: str):
     body = AddTaskRequest.model_validate(request.get_json(force=True) or {})
     return jsonify({"work_order": add_task(work_order_id, body.title)})
+
+
+@bp.delete("/work-orders/<work_order_id>/tasks/<task_id>")
+def delete_task(work_order_id: str, task_id: str):
+    return jsonify({"work_order": remove_task(work_order_id, task_id)})
 
 
 @bp.post("/work-orders/<work_order_id>/sign-off")

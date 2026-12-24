@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../../api/client";
 import type { Rental } from "../../api/types";
-import { Modal } from "../../components/Modal";
+import { Modal, ModalActions } from "../../components/Modal";
 import { formatDateTime, hkd } from "../../lib/format";
 import { useFleet } from "../../store/FleetContext";
 import { RentalDrawer } from "./RentalDrawer";
@@ -122,34 +122,36 @@ export function RentedCars({ onAsk }: { onAsk: (prompt: string) => void }) {
             onChange={(e) => set("ends_at", e.target.value)}
           />
         </label>
-        <button
-          className="w-full rounded-md bg-white py-2 text-sm font-medium text-black"
-          onClick={async () => {
-            setError(null);
-            try {
-              const res = await api.createRental({
-                owner_name: form.owner_name,
-                driver_name: form.driver_name,
-                plate: form.plate,
-                make: form.make,
-                model: form.model,
-                year: Number(form.year) || undefined,
-                colour: form.colour,
-                starts_at: `${form.starts_at}:00+08:00`,
-                ends_at: `${form.ends_at}:00+08:00`,
-                rent_hkd: Number(form.rent_hkd),
-              });
-              setCreateOpen(false);
-              await refresh();
-              showToast(`${res.rental.rental_id} started`);
-              setSelected(res.rental.rental_id);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : "Could not start rental");
-            }
-          }}
-        >
-          Save rental
-        </button>
+        <ModalActions onCancel={() => setCreateOpen(false)}>
+          <button
+            className="w-full rounded-md bg-white py-2 text-sm font-medium text-black"
+            onClick={async () => {
+              setError(null);
+              try {
+                const res = await api.createRental({
+                  owner_name: form.owner_name,
+                  driver_name: form.driver_name,
+                  plate: form.plate,
+                  make: form.make,
+                  model: form.model,
+                  year: Number(form.year) || undefined,
+                  colour: form.colour,
+                  starts_at: `${form.starts_at}:00+08:00`,
+                  ends_at: `${form.ends_at}:00+08:00`,
+                  rent_hkd: Number(form.rent_hkd),
+                });
+                setCreateOpen(false);
+                await refresh();
+                showToast(`${res.rental.rental_id} started`);
+                setSelected(res.rental.rental_id);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : "Could not start rental");
+              }
+            }}
+          >
+            Save rental
+          </button>
+        </ModalActions>
       </Modal>
     </section>
   );

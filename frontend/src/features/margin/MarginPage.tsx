@@ -4,7 +4,7 @@ import { api } from "../../api/client";
 import type { FinancialRow, MarginsSummary } from "../../api/types";
 import { ChartCard, CHART_TOOLTIP, DonutChart } from "../../components/charts";
 import { Drawer } from "../../components/Drawer";
-import { Modal } from "../../components/Modal";
+import { Modal, ModalActions } from "../../components/Modal";
 import { hkd, pct } from "../../lib/format";
 import { useFleet } from "../../store/FleetContext";
 
@@ -393,16 +393,18 @@ export function MarginPage() {
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
         />
-        <button
-          className="w-full rounded-md bg-white py-2 text-sm font-medium text-black transition hover:bg-neutral-200"
-          onClick={async () => {
-            await api.logCost({ car_id: costCar, category, amount_hkd: Number(amount), period: "2026-12" });
-            setCostOpen(false);
-            await load();
-          }}
-        >
-          Save cost
-        </button>
+        <ModalActions onCancel={() => setCostOpen(false)}>
+          <button
+            className="w-full rounded-md bg-white py-2 text-sm font-medium text-black transition hover:bg-neutral-200"
+            onClick={async () => {
+              await api.logCost({ car_id: costCar, category, amount_hkd: Number(amount), period: "2026-12" });
+              setCostOpen(false);
+              await load();
+            }}
+          >
+            Save cost
+          </button>
+        </ModalActions>
       </Modal>
     </div>
   );

@@ -19,7 +19,7 @@ mcp = FastMCP(
     "Lucky9 Fleet MCP",
     instructions=(
         "Lucky9 fleet operations tools. Read live MongoDB-backed fleet state and take "
-        "admin actions such as sending cars to servicing staff, adding or removing staff, adding servicing tasks, "
+        "admin actions such as sending cars to servicing staff, adding or removing staff, adding or removing servicing tasks, "
         "requesting photo evidence, signing off or rejecting pending tasks, logging costs, and running rented cars."
     ),
     host=MCP_HOST,
@@ -510,6 +510,26 @@ def add_work_order_task(title: str, work_order_id: str | None = None, car_id: st
         }
     )
     return _dump(result)
+
+
+@mcp.tool()
+def remove_work_order_task(
+    car_id: str | None = None,
+    work_order_id: str | None = None,
+    task_id: str | None = None,
+    task: str | None = None,
+) -> str:
+    """Remove a task from an open servicing job. Identify the car and the task by name. A job must keep at least one task."""
+    return _servicing_action(
+        car_id=car_id,
+        work_order_id=work_order_id,
+        task_id=task_id,
+        task=task,
+        method="DELETE",
+        path_suffix="",
+        fail_label="Could not remove task",
+        ok_label="Removed task",
+    )
 
 
 @mcp.tool()

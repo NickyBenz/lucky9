@@ -3,7 +3,7 @@ import { useOutletContext } from "react-router-dom";
 import { api } from "../../api/client";
 import type { Car, Rental, StatusHistory } from "../../api/types";
 import { Drawer } from "../../components/Drawer";
-import { Modal } from "../../components/Modal";
+import { Modal, ModalActions } from "../../components/Modal";
 import { StatusBadge } from "../../components/StatusBadge";
 import { formatTime, sourceLabel } from "../../lib/format";
 import { ChartCard, DonutChart } from "../../components/charts";
@@ -238,18 +238,20 @@ export function StatusPage() {
             </option>
           ))}
         </select>
-        <button
-          className="w-full rounded-md bg-white py-2 text-sm font-medium text-black transition hover:bg-neutral-200"
-          onClick={async () => {
-            if (!selected) return;
-            await api.sendToDetailer(selected.car_id, detailerId, "Servicing");
-            setSendOpen(false);
-            setSelected(null);
-            await refresh();
-          }}
-        >
-          Create work order
-        </button>
+        <ModalActions onCancel={() => setSendOpen(false)}>
+          <button
+            className="w-full rounded-md bg-white py-2 text-sm font-medium text-black transition hover:bg-neutral-200"
+            onClick={async () => {
+              if (!selected) return;
+              await api.sendToDetailer(selected.car_id, detailerId, "Servicing");
+              setSendOpen(false);
+              setSelected(null);
+              await refresh();
+            }}
+          >
+            Create work order
+          </button>
+        </ModalActions>
       </Modal>
 
       <Modal open={assignOpen} title="Assign driver" onClose={() => setAssignOpen(false)}>
@@ -262,18 +264,20 @@ export function StatusPage() {
               </option>
             ))}
         </select>
-        <button
-          className="w-full rounded-md bg-white py-2 text-sm font-medium text-black transition hover:bg-neutral-200"
-          onClick={async () => {
-            if (!selected) return;
-            await api.assignDriver(selected.car_id, driverId);
-            setAssignOpen(false);
-            setSelected(null);
-            await refresh();
-          }}
-        >
-          Assign
-        </button>
+        <ModalActions onCancel={() => setAssignOpen(false)}>
+          <button
+            className="w-full rounded-md bg-white py-2 text-sm font-medium text-black transition hover:bg-neutral-200"
+            onClick={async () => {
+              if (!selected) return;
+              await api.assignDriver(selected.car_id, driverId);
+              setAssignOpen(false);
+              setSelected(null);
+              await refresh();
+            }}
+          >
+            Assign
+          </button>
+        </ModalActions>
       </Modal>
     </div>
   );

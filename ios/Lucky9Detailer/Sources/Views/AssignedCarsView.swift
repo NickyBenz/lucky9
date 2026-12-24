@@ -9,13 +9,6 @@ struct AssignedCarsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let banner = session.banner {
-                    Text(banner)
-                        .font(.caption)
-                        .foregroundStyle(Theme.detailing)
-                        .listRowBackground(Theme.surface)
-                        .onTapGesture { session.banner = nil }
-                }
                 if let error = session.errorMessage {
                     OfflineBanner(message: error)
                         .listRowBackground(Color.clear)

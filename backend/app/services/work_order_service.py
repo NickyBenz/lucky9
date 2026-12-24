@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.errors import APIError, NotFoundError
-from app.repositories import cars, work_orders
+from app.repositories import cars, photo_requests, work_orders
 from app.services.car_service import _task_doc, mark_detailing_after_reject, mark_idle_after_detailing, mark_pending_review
 from app.services.catalog import work_order_progress
 from app.services.clock import demo_today, now_iso
@@ -102,6 +102,22 @@ def add_task(work_order_id: str, title: str) -> dict[str, Any]:
     return _publish(wo)
 
 
+def remove_task(work_order_id: str, task_id: str) -> dict[str, Any]:
+    wo = _open_order(work_order_id)
+    if _car_status(wo) == "pending":
+        raise APIError("Reject the car before removing a task")
+    _task(wo, task_id)
+    tasks = wo.get("tasks") or []
+    if len(tasks) <= 1:
+        raise APIError("A servicing job needs at least one task")
+    wo["tasks"] = [task for task in tasks if task["task_id"] != task_id]
+    work_orders.save(wo)
+    photo_requests.delete_for_task(work_order_id, task_id)
+    if _all_done(wo):
+        mark_pending_review(wo["car_id"])
+    return _publish(wo)
+
+
 def sign_off_car(work_order_id: str, note: str | None = None) -> dict[str, Any]:
     wo = _open_order(work_order_id)
     if _car_status(wo) != "pending":
@@ -125,7 +141,9 @@ def reject_car(work_order_id: str, note: str | None = None) -> dict[str, Any]:
     wo["sign_off_note"] = None
     work_orders.save(wo)
     car = mark_detailing_after_reject(wo["car_id"], f"Rejected: {note}")
-    return {"ok": True, "work_order": _publish(wo), "car": car}
+    enriched = _publish(wo)
+    event_bus.publish("car.rejected", {"car": car, "work_order": enriched, "note": note})
+    return {"ok": True, "work_order": enriched, "car": car}
 
 
 def _finish(wo: dict[str, Any]) -> dict[str, Any]:

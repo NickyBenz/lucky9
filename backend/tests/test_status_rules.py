@@ -82,6 +82,24 @@ def test_pending_review_photo_reject_and_sign_off(client):
     assert car["status"] == "idle"
 
 
+def test_add_and_remove_task(client):
+    added = client.post("/api/v1/work-orders/WO-010/tasks", json={"title": "Vacuum the boot"})
+    assert added.status_code == 200
+    tasks = added.get_json()["work_order"]["tasks"]
+    extra = next(item for item in tasks if item["title"] == "Vacuum the boot")
+    removed = client.delete(f"/api/v1/work-orders/WO-010/tasks/{extra['task_id']}")
+    assert removed.status_code == 200
+    titles = [item["title"] for item in removed.get_json()["work_order"]["tasks"]]
+    assert "Vacuum the boot" not in titles
+    remaining = removed.get_json()["work_order"]["tasks"]
+    first = client.delete(f"/api/v1/work-orders/WO-010/tasks/{remaining[0]['task_id']}")
+    assert first.status_code == 200
+    leftover = first.get_json()["work_order"]["tasks"]
+    assert len(leftover) == 1
+    blocked = client.delete(f"/api/v1/work-orders/WO-010/tasks/{leftover[0]['task_id']}")
+    assert blocked.status_code == 400
+
+
 def test_add_and_remove_detailer(client):
     created = client.post("/api/v1/detailers", json={"display_name": "Alex Wong", "role": "Tyre fitter"})
     assert created.status_code == 201
@@ -139,6 +157,7 @@ def test_mcp_tool_names_present():
         "sign_off_car",
         "reject_car",
         "add_work_order_task",
+        "remove_work_order_task",
         "add_detailer",
         "remove_detailer",
         "log_car_cost",

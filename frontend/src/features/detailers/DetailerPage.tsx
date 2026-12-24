@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, photoUrl } from "../../api/client";
 import type { Detailer, Task, WorkOrder } from "../../api/types";
-import { formatTime } from "../../lib/format";
+import { Modal, ModalActions } from "../../components/Modal";
 import { useFleet } from "../../store/FleetContext";
 
 function defaultTasks(detailer: Detailer | undefined) {
@@ -127,7 +127,8 @@ export function DetailerPage() {
                 <ul className="mt-3 space-y-2">
                   {order.tasks.map((task: Task) => {
                     const photos = taskPhotos(order, task.task_id);
-                    const waiting = photos.some((photo) => photo.status === "pending");
+                    const photoRequested = photos.some((photo) => photo.status === "pending");
+                    const uploadedPhotos = photos.filter((photo) => photo.image_ref);
                     return (
                       <li key={task.task_id} className="rounded-md border border-white/10 p-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -135,26 +136,33 @@ export function DetailerPage() {
                             <div className="text-xs text-white">{task.title}</div>
                             <div className="text-[11px] text-faint">{task.status_label || task.status}</div>
                           </div>
-                          {pending && (
-                            <button
-                              className="rounded-md border border-white/12 px-2 py-1 text-[11px] text-white"
-                              onClick={() => run(() => api.requestPhoto(order.work_order_id, task.task_id, task.title), `Photo requested for ${task.title}`)}
-                            >
-                              Request photo
-                            </button>
-                          )}
-                        </div>
-                        {photos.map((photo) => (
-                          <div key={photo.request_id} className="mt-2 text-[11px] text-mute">
-                            {photo.requested_by === "simulated_random" ? "Requested at random" : "Requested by admin"} · {photo.status}
-                            {waiting && photo.status === "pending" ? " · waiting for upload" : ""}
-                            {photo.image_ref && (
-                              <button className="mt-2 block" onClick={() => setLightbox(photoUrl(photo.image_ref))}>
-                                <img src={photoUrl(photo.image_ref)} alt={photo.prompt} className="h-24 rounded-md object-cover hairline" />
+                          <div className="flex items-center gap-2">
+                            {pending && (
+                              <button
+                                className="rounded-md border border-white/12 px-2 py-1 text-[11px] text-white disabled:cursor-default disabled:text-mute"
+                                disabled={photoRequested}
+                                onClick={() => run(() => api.requestPhoto(order.work_order_id, task.task_id, task.title), `Photo requested for ${task.title}`)}
+                              >
+                                {photoRequested ? "Photo requested" : "Request photo"}
                               </button>
                             )}
-                            {photo.uploaded_at && <div>{formatTime(photo.uploaded_at)}</div>}
+                            {!pending && (
+                              <button
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/12 text-mute hover:bg-white/[0.04] hover:text-white"
+                                aria-label={`Remove ${task.title}`}
+                                onClick={() => run(() => api.removeTask(order.work_order_id, task.task_id), `Removed ${task.title}`)}
+                              >
+                                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                                  <path d="M4 4l8 8M12 4l-8 8" />
+                                </svg>
+                              </button>
+                            )}
                           </div>
+                        </div>
+                        {uploadedPhotos.map((photo) => (
+                          <button key={photo.request_id} className="mt-2 block" onClick={() => setLightbox(photoUrl(photo.image_ref))}>
+                            <img src={photoUrl(photo.image_ref)} alt={photo.prompt} className="h-24 rounded-md object-cover hairline" />
+                          </button>
                         ))}
                       </li>
                     );
@@ -190,8 +198,24 @@ export function DetailerPage() {
                       className="min-w-0 flex-1 rounded-md border border-white/10 bg-surface px-2 py-1 text-xs"
                       value={newTask}
                       onChange={(e) => setNewTask(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          setAddingFor(null);
+                          setNewTask("");
+                        }
+                      }}
                       placeholder="New task"
+                      autoFocus
                     />
+                    <button
+                      className="rounded-md border border-white/12 px-2.5 py-1.5 text-xs text-ink hover:bg-white/[0.04]"
+                      onClick={() => {
+                        setAddingFor(null);
+                        setNewTask("");
+                      }}
+                    >
+                      Cancel
+                    </button>
                     <button
                       className="rounded-md bg-white px-2.5 py-1.5 text-xs font-medium text-black"
                       onClick={() =>
@@ -220,11 +244,7 @@ export function DetailerPage() {
         </section>
       ))}
 
-      {sendOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <button className="absolute inset-0 bg-black/55" aria-label="Close" onClick={() => setSendOpen(false)} />
-          <div className="relative z-10 w-full max-w-lg rounded-[10px] border border-white/10 bg-surface p-4">
-            <div className="mb-3 text-sm font-semibold text-white">Send to servicing</div>
+      <Modal open={sendOpen} title="Send to servicing" onClose={() => setSendOpen(false)}>
             <select className="mb-2 w-full rounded-md border border-white/10 bg-canvas px-2 py-2 text-sm" value={idleCar} onChange={(e) => setIdleCar(e.target.value)}>
               {idleCars.map((car) => (
                 <option key={car.car_id} value={car.car_id}>
@@ -277,28 +297,24 @@ export function DetailerPage() {
                 Add task
               </button>
             </div>
-            <button
-              className="w-full rounded-md bg-white py-2 text-sm font-medium text-black"
-              onClick={() =>
-                run(async () => {
-                  const tasks = taskList.map((line) => line.trim()).filter(Boolean);
-                  await api.sendToDetailer(idleCar, selectedDetailer?.detailer_id || detailerId, selectedDetailer?.role_label || "Servicing", tasks);
-                  setSendOpen(false);
-                  setTaskList(defaultTasks(selectedDetailer));
-                }, `${idleCar} sent to servicing`)
-              }
-            >
-              Send
-            </button>
-          </div>
-        </div>
-      )}
+            <ModalActions onCancel={() => setSendOpen(false)}>
+              <button
+                className="w-full rounded-md bg-white py-2 text-sm font-medium text-black"
+                onClick={() =>
+                  run(async () => {
+                    const tasks = taskList.map((line) => line.trim()).filter(Boolean);
+                    await api.sendToDetailer(idleCar, selectedDetailer?.detailer_id || detailerId, selectedDetailer?.role_label || "Servicing", tasks);
+                    setSendOpen(false);
+                    setTaskList(defaultTasks(selectedDetailer));
+                  }, `${idleCar} sent to servicing`)
+                }
+              >
+                Send
+              </button>
+            </ModalActions>
+      </Modal>
 
-      {staffOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <button className="absolute inset-0 bg-black/55" aria-label="Close" onClick={() => setStaffOpen(false)} />
-          <div className="relative z-10 w-full max-w-lg rounded-[10px] border border-white/10 bg-surface p-4">
-            <div className="mb-3 text-sm font-semibold text-white">Add staff</div>
+      <Modal open={staffOpen} title="Add staff" onClose={() => setStaffOpen(false)}>
             <input
               className="mb-2 w-full rounded-md border border-white/10 bg-canvas px-2 py-2 text-sm"
               value={staffName}
@@ -316,51 +332,54 @@ export function DetailerPage() {
               <option value="Cleaner" />
               <option value="Repairman" />
             </datalist>
-            <button
-              className="w-full rounded-md bg-white py-2 text-sm font-medium text-black"
-              onClick={() =>
-                run(async () => {
-                  await api.createDetailer({ display_name: staffName, role: staffRole });
-                  setStaffOpen(false);
-                  setStaffName("");
-                }, `${staffName} added`)
-              }
-            >
-              Add
-            </button>
-          </div>
-        </div>
-      )}
+            <ModalActions onCancel={() => setStaffOpen(false)}>
+              <button
+                className="w-full rounded-md bg-white py-2 text-sm font-medium text-black"
+                onClick={() =>
+                  run(async () => {
+                    await api.createDetailer({ display_name: staffName, role: staffRole });
+                    setStaffOpen(false);
+                    setStaffName("");
+                  }, `${staffName} added`)
+                }
+              >
+                Add
+              </button>
+            </ModalActions>
+      </Modal>
 
-      {reviewFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <button className="absolute inset-0 bg-black/55" aria-label="Close" onClick={() => setReviewFor(null)} />
-          <div className="relative z-10 w-full max-w-lg rounded-[10px] border border-white/10 bg-surface p-4">
-            <div className="mb-3 text-sm font-semibold text-white">{reviewMode === "sign" ? "Sign off car" : "Reject car"}</div>
+      <Modal open={!!reviewFor} title={reviewMode === "sign" ? "Sign off car" : "Reject car"} onClose={() => setReviewFor(null)}>
             <textarea
               className="mb-3 h-24 w-full rounded-md border border-white/10 bg-canvas px-2 py-2 text-sm"
               value={reviewNote}
               onChange={(e) => setReviewNote(e.target.value)}
               placeholder={reviewMode === "reject" ? "Note required" : "Optional note"}
             />
-            <button
-              className="w-full rounded-md bg-white py-2 text-sm font-medium text-black"
-              onClick={() =>
-                run(async () => {
-                  if (reviewMode === "reject") await api.rejectCar(reviewFor, reviewNote);
-                  else await api.signOffCar(reviewFor, reviewNote);
-                  setReviewFor(null);
-                }, reviewMode === "reject" ? "Car sent back to servicing" : "Car signed off")
-              }
-            >
-              {reviewMode === "sign" ? "Sign off" : "Reject"}
-            </button>
-          </div>
-        </div>
-      )}
+            <ModalActions onCancel={() => setReviewFor(null)}>
+              <button
+                className="w-full rounded-md bg-white py-2 text-sm font-medium text-black"
+                onClick={() =>
+                  run(async () => {
+                    if (!reviewFor) return;
+                    if (reviewMode === "reject") await api.rejectCar(reviewFor, reviewNote);
+                    else await api.signOffCar(reviewFor, reviewNote);
+                    setReviewFor(null);
+                  }, reviewMode === "reject" ? "Car sent back to servicing" : "Car signed off")
+                }
+              >
+                {reviewMode === "sign" ? "Sign off" : "Reject"}
+              </button>
+            </ModalActions>
+      </Modal>
 
       {lightbox && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-8" onClick={() => setLightbox(null)}>
+          <button
+            className="absolute right-4 top-4 rounded-md border border-white/20 px-3 py-1.5 text-xs text-white hover:bg-white/10"
+            onClick={() => setLightbox(null)}
+          >
+            Close
+          </button>
           <img src={lightbox} alt="Photo evidence" className="max-h-full max-w-full rounded-md hairline" />
         </div>
       )}

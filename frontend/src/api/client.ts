@@ -55,6 +55,8 @@ export const api = {
     }),
   addTask: (wo: string, title: string) =>
     request<{ work_order: import("./types").WorkOrder }>(`/work-orders/${wo}/tasks`, { method: "POST", body: JSON.stringify({ title }) }),
+  removeTask: (wo: string, taskId: string) =>
+    request<{ work_order: import("./types").WorkOrder }>(`/work-orders/${wo}/tasks/${taskId}`, { method: "DELETE" }),
   signOffCar: (wo: string, note?: string) =>
     request<{ work_order: import("./types").WorkOrder }>(`/work-orders/${wo}/sign-off`, { method: "POST", body: JSON.stringify({ note }) }),
   rejectCar: (wo: string, note: string) =>

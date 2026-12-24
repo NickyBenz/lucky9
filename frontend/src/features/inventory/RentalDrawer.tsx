@@ -3,7 +3,7 @@ import { api } from "../../api/client";
 import { L9Mark } from "../../components/L9Mark";
 import type { Rental, RentalEntryKind } from "../../api/types";
 import { Drawer } from "../../components/Drawer";
-import { Modal } from "../../components/Modal";
+import { Modal, ModalActions } from "../../components/Modal";
 import { formatDate, formatDateTime, hkd, pct, rentalEntryLabel } from "../../lib/format";
 import { useFleet } from "../../store/FleetContext";
 
@@ -180,20 +180,22 @@ export function RentalDrawer({
           onChange={(e) => setNote(e.target.value)}
           placeholder="Note"
         />
-        <button
-          className="w-full rounded-md bg-white py-2 text-sm font-medium text-black"
-          onClick={async () => {
-            if (!rental) return;
-            await run(
-              () => api.logRentalEntry(rental.rental_id, { kind, amount_hkd: Number(amount), note: note || undefined }),
-              `Logged ${rentalEntryLabel(kind).toLowerCase()} on ${rental.rental_id}`,
-            );
-            setEntryOpen(false);
-            setNote("");
-          }}
-        >
-          Save entry
-        </button>
+        <ModalActions onCancel={() => setEntryOpen(false)}>
+          <button
+            className="w-full rounded-md bg-white py-2 text-sm font-medium text-black"
+            onClick={async () => {
+              if (!rental) return;
+              await run(
+                () => api.logRentalEntry(rental.rental_id, { kind, amount_hkd: Number(amount), note: note || undefined }),
+                `Logged ${rentalEntryLabel(kind).toLowerCase()} on ${rental.rental_id}`,
+              );
+              setEntryOpen(false);
+              setNote("");
+            }}
+          >
+            Save entry
+          </button>
+        </ModalActions>
       </Modal>
 
       <Modal open={extendOpen} title="Extend rental" onClose={() => setExtendOpen(false)}>
@@ -203,16 +205,18 @@ export function RentalDrawer({
           value={endsAt}
           onChange={(e) => setEndsAt(e.target.value)}
         />
-        <button
-          className="w-full rounded-md bg-white py-2 text-sm font-medium text-black"
-          onClick={async () => {
-            if (!rental) return;
-            await run(() => api.updateRental(rental.rental_id, { ends_at: `${endsAt}:00+08:00` }), `${rental.rental_id} extended`);
-            setExtendOpen(false);
-          }}
-        >
-          Save new end time
-        </button>
+        <ModalActions onCancel={() => setExtendOpen(false)}>
+          <button
+            className="w-full rounded-md bg-white py-2 text-sm font-medium text-black"
+            onClick={async () => {
+              if (!rental) return;
+              await run(() => api.updateRental(rental.rental_id, { ends_at: `${endsAt}:00+08:00` }), `${rental.rental_id} extended`);
+              setExtendOpen(false);
+            }}
+          >
+            Save new end time
+          </button>
+        </ModalActions>
       </Modal>
     </>
   );

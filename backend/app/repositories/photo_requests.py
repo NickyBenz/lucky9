@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.repositories.base import collection, find_many, find_one, insert_one, replace_one
+from app.repositories.base import collection, delete_many, find_many, find_one, insert_one, replace_one
 
 
 COL = "photo_requests"
@@ -30,6 +30,10 @@ def insert(doc: dict[str, Any]) -> dict[str, Any]:
 
 def save(doc: dict[str, Any]) -> dict[str, Any]:
     return replace_one(COL, {"request_id": doc["request_id"]}, doc)
+
+
+def delete_for_task(work_order_id: str, task_id: str) -> int:
+    return delete_many(COL, {"work_order_id": work_order_id, "task_id": task_id})
 
 
 def next_id() -> str:

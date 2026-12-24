@@ -92,9 +92,28 @@ export function FleetProvider({ children }: { children: ReactNode }) {
     const bump = () => {
       refresh().catch(() => undefined);
     };
-    ["car.updated", "work_order.updated", "photo_request.created", "photo_request.uploaded", "cost.logged", "demo.reset", "telemetry.updated", "car.idle_after_detailing", "rental.updated", "detailer.updated"].forEach(
+    ["car.updated", "work_order.updated", "photo_request.created", "photo_request.uploaded", "cost.logged", "demo.reset", "telemetry.updated", "car.idle_after_detailing", "car.rejected", "rental.updated", "detailer.updated"].forEach(
       (name) => es.addEventListener(name, bump),
     );
+    const payloadOf = (ev: Event) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data);
+        return data.payload || data;
+      } catch {
+        return {};
+      }
+    };
+    es.addEventListener("photo_request.uploaded", (ev) => {
+      const photo = payloadOf(ev).photo_request || {};
+      const carId = photo.car_id || "a car";
+      const task = photo.prompt ? `: ${photo.prompt}` : "";
+      showToast(`Photo evidence uploaded for ${carId}${task}`);
+    });
+    es.addEventListener("car.rejected", (ev) => {
+      const payload = payloadOf(ev);
+      const carId = payload.car?.car_id || payload.work_order?.car_id || "Car";
+      showToast(`${carId} sent back to servicing`);
+    });
     es.addEventListener("inventory.view", (ev) => {
       try {
         const data = JSON.parse((ev as MessageEvent).data);
