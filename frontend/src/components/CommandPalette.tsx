@@ -75,7 +75,6 @@ export function CommandPalette({
                     setFilters(item.filters);
                   }
                   if (item.type === "ai") {
-                    navigate("/");
                     onAskAi(item.prompt);
                   }
                   onClose();

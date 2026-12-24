@@ -8,12 +8,14 @@ from app.repositories import cars, detailers, drivers, status_history, work_orde
 from app.services.catalog import enrich_car, get_enriched_car, work_order_progress
 from app.services.clock import demo_today, now_iso
 from app.services.event_bus import event_bus
+from app.services.rental_service import refuse_if_rented
 from app.constants import WEEKLY_CLEAN_TASKS
 
 VALID_STATUSES = {"in_use", "idle", "detailing"}
 
 
 def _require_car(car_id: str) -> dict[str, Any]:
+    refuse_if_rented(car_id)
     car = cars.get(car_id)
     if not car:
         enriched = get_enriched_car(car_id)

@@ -11,4 +11,4 @@ def reset():
 
     reset_demo()
     event_bus.publish("demo.reset", {"ok": True})
-    return jsonify({"ok": True, "message": "Demo data restored to the 12-car baseline"})
+    return jsonify({"ok": True, "message": "Fleet data restored to the baseline"})

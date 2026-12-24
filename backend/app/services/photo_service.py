@@ -12,6 +12,7 @@ from app.repositories import cars, photo_requests, work_orders
 from app.services.catalog import work_order_progress
 from app.services.clock import now_iso
 from app.services.event_bus import event_bus
+from app.services.rental_service import refuse_if_rented
 
 PROMPTS = [
     "Interior after vacuum",
@@ -66,6 +67,7 @@ def create_photo_request(work_order_id: str, prompt: str, requested_by: str = "a
 
 
 def create_photo_request_for_car(car_id: str, prompt: str, requested_by: str = "admin") -> dict[str, Any]:
+    refuse_if_rented(car_id)
     car = cars.get(car_id)
     if not car:
         raise NotFoundError(f"Car {car_id} was not found")

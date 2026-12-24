@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { RefreshCw, Sparkles } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { api } from "../../api/client";
+import { L9Mark } from "../../components/L9Mark";
 import type { Car, StatusHistory, WorkOrder } from "../../api/types";
 import { Drawer } from "../../components/Drawer";
 import { MarkdownContent } from "../../components/MarkdownContent";
@@ -58,7 +59,7 @@ export function CarDrawer({
               className="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1 text-xs font-medium text-black transition hover:bg-neutral-200"
               onClick={() => onAsk(`Describe ${car.car_id}`)}
             >
-              <Sparkles size={12} />
+              <L9Mark size={14} inverted />
               Ask Lucky9 Agent
             </button>
           </div>
@@ -92,7 +93,7 @@ export function CarDrawer({
           <div className="rounded-lg bg-canvas p-3 hairline">
             <div className="mb-2 flex items-center justify-between">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-mute">
-                <Sparkles size={11} className="text-white" />
+                <L9Mark size={14} />
                 Lucky9 Agent description
               </div>
               <button

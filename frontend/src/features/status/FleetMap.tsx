@@ -1,14 +1,25 @@
 import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
-import type { Car } from "../../api/types";
+import type { Car, Rental } from "../../api/types";
 
 const MARKER_STYLES = {
   in_use: { bg: "#FFFFFF", border: "2px solid #09090B", ring: "0 0 0 2px rgba(255,255,255,0.45)" },
   detailing: { bg: "#A1A1AA", border: "2px solid #09090B", ring: "0 0 0 1px rgba(255,255,255,0.3)" },
   idle: { bg: "#27272A", border: "1.5px solid #D4D4D8", ring: "none" },
+  rented: { bg: "#0A0A0A", border: "2px solid #FFFFFF", ring: "0 0 0 2px rgba(255,255,255,0.7)" },
 };
 
-export function FleetMap({ cars, onSelect }: { cars: Car[]; onSelect: (id: string) => void }) {
+export function FleetMap({
+  cars,
+  rentals = [],
+  onSelect,
+  onSelectRental,
+}: {
+  cars: Car[];
+  rentals?: Rental[];
+  onSelect: (id: string) => void;
+  onSelectRental?: (id: string) => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markers = useRef<maplibregl.Marker[]>([]);
@@ -33,7 +44,7 @@ export function FleetMap({ cars, onSelect }: { cars: Car[]; onSelect: (id: strin
     const map = mapRef.current;
     if (!map) return;
     markers.current.forEach((m) => m.remove());
-    markers.current = cars.map((car) => {
+    const own = cars.map((car) => {
       const style = MARKER_STYLES[car.status];
       const el = document.createElement("button");
       el.style.width = "13px";
@@ -47,7 +58,24 @@ export function FleetMap({ cars, onSelect }: { cars: Car[]; onSelect: (id: strin
       el.onclick = () => onSelect(car.car_id);
       return new maplibregl.Marker({ element: el }).setLngLat([car.lng, car.lat]).addTo(map);
     });
-  }, [cars, onSelect]);
+    const rented = rentals
+      .filter((rental) => rental.on_map)
+      .map((rental) => {
+        const style = MARKER_STYLES.rented;
+        const el = document.createElement("button");
+        el.style.width = "14px";
+        el.style.height = "14px";
+        el.style.borderRadius = "3px";
+        el.style.border = style.border;
+        el.style.background = style.bg;
+        el.style.boxShadow = style.ring;
+        el.style.cursor = "pointer";
+        el.title = `${rental.rental_id} · ${rental.plate} (Rented)`;
+        el.onclick = () => onSelectRental?.(rental.rental_id);
+        return new maplibregl.Marker({ element: el }).setLngLat([rental.lng, rental.lat]).addTo(map);
+      });
+    markers.current = [...own, ...rented];
+  }, [cars, rentals, onSelect, onSelectRental]);
 
   return (
     <div className="relative h-full min-h-[480px] w-full overflow-hidden rounded-[8px] hairline">
@@ -64,6 +92,10 @@ export function FleetMap({ cars, onSelect }: { cars: Car[]; onSelect: (id: strin
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full border border-[#D4D4D8] bg-[#27272A]" />
           Idle
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-white">
+          <span className="h-2.5 w-2.5 rounded-[2px] border-2 border-white bg-[#0A0A0A]" />
+          Rented
         </span>
       </div>
     </div>

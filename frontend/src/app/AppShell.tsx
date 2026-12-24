@@ -1,8 +1,10 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { Menu, Search, Settings, Sparkles, X } from "lucide-react";
+import { Menu, Search, Settings, X } from "lucide-react";
 import { CommandPalette } from "../components/CommandPalette";
+import { L9Mark } from "../components/L9Mark";
 import { AgentPanel } from "../features/agent/AgentPanel";
+import { useAgent } from "../features/agent/AgentContext";
 import { useFleet } from "../store/FleetContext";
 
 const NAV = [
@@ -12,32 +14,39 @@ const NAV = [
   { to: "/margin", label: "Margin & Profitability" },
 ];
 
+function pageFromPath(pathname: string) {
+  if (pathname.startsWith("/margin")) return "margin";
+  if (pathname.startsWith("/status")) return "status";
+  if (pathname.startsWith("/detailers")) return "detailers";
+  if (pathname.startsWith("/settings")) return "settings";
+  return "inventory";
+}
+
 export function AppShell() {
-  const { live, toast } = useFleet();
+  const { live, toast, stats, rentals } = useFleet();
+  const { send, setPage } = useAgent();
   const [palette, setPalette] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const [agentOpen, setAgentOpen] = useState(true);
   const location = useLocation();
-
-  const isDockedRoute = location.pathname === "/" || location.pathname.startsWith("/margin");
-  const page = location.pathname.startsWith("/margin") ? "margin" : "inventory";
-
-  const [dockedOpen, setDockedOpen] = useState(() => (typeof window === "undefined" ? true : window.innerWidth >= 1280));
-  const [overlayOpen, setOverlayOpen] = useState(false);
-
-  const agentOpen = isDockedRoute ? dockedOpen : overlayOpen;
-  const setAgentOpen = (next: boolean) => {
-    if (isDockedRoute) {
-      setDockedOpen(next);
-    } else {
-      setOverlayOpen(next);
-    }
-  };
+  const page = pageFromPath(location.pathname);
+  const rentedRunning = rentals.filter((rental) => rental.on_map).length;
+  const [clock, setClock] = useState(() =>
+    new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Hong_Kong" }),
+  );
 
   useEffect(() => {
-    setOverlayOpen(false);
+    const tick = () =>
+      setClock(new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Hong_Kong" }));
+    tick();
+    const id = window.setInterval(tick, 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    setPage(page);
     setMobileNavOpen(false);
-  }, [location.pathname]);
+  }, [page, setPage]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -47,20 +56,16 @@ export function AppShell() {
       }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
         e.preventDefault();
-        if (isDockedRoute) {
-          setDockedOpen((v) => !v);
-        } else {
-          setOverlayOpen((v) => !v);
-        }
+        setAgentOpen((v) => !v);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isDockedRoute]);
+  }, []);
 
   const openAiWithPrompt = (prompt: string) => {
     setAgentOpen(true);
-    setPendingPrompt(prompt);
+    send(prompt).catch(() => undefined);
   };
 
   const currentTitle = location.pathname.startsWith("/settings")
@@ -121,12 +126,8 @@ export function AppShell() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-canvas text-ink">
-      {/* Desktop sidebar */}
-      <aside className="hidden w-52 shrink-0 flex-col border-r border-white/10 bg-canvas md:flex lg:w-56">
-        {sidebarContent}
-      </aside>
+      <aside className="hidden w-52 shrink-0 flex-col border-r border-white/10 bg-canvas md:flex lg:w-56">{sidebarContent}</aside>
 
-      {/* Mobile slide-over sidebar */}
       {mobileNavOpen && (
         <div className="fixed inset-0 z-40 flex md:hidden">
           <button
@@ -135,13 +136,11 @@ export function AppShell() {
             aria-label="Close navigation menu"
             onClick={() => setMobileNavOpen(false)}
           />
-          <aside className="relative z-10 flex h-full w-60 flex-col border-r border-white/10 bg-canvas shadow-float">
-            {sidebarContent}
-          </aside>
+          <aside className="relative z-10 flex h-full w-60 flex-col border-r border-white/10 bg-canvas shadow-float">{sidebarContent}</aside>
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-white/10 px-3 sm:gap-3 sm:px-4">
           <button
             type="button"
@@ -164,27 +163,19 @@ export function AppShell() {
             <kbd className="hidden font-mono text-[10px] text-faint sm:inline">⌘K</kbd>
           </button>
 
-          <div className="ml-auto flex shrink-0 items-center gap-2.5">
+          <div className="ml-auto hidden items-center gap-3 text-[11px] text-mute lg:flex">
+            <span>{stats?.currently_earning ?? "—"} earning</span>
+            <span>{stats?.idle_available ?? "—"} idle</span>
+            <span>{stats?.with_detailers ?? "—"} detailing</span>
+            <span>{rentedRunning} rented</span>
+            <span className="tabular text-white">{clock} HKT</span>
+          </div>
+
+          <div className="ml-auto flex shrink-0 items-center gap-2.5 lg:ml-3">
             <span className="inline-flex items-center gap-1.5 text-[11px] text-mute">
               <span className={`h-1.5 w-1.5 rounded-full ${live ? "bg-white" : "border border-white/40 bg-transparent"}`} />
               <span className={live ? "text-white" : "text-mute"}>{live ? "Live" : "Reconnecting"}</span>
             </span>
-
-            {!agentOpen && (
-              <>
-                <div className="h-4 w-px bg-white/10" />
-                <button
-                  type="button"
-                  onClick={() => setAgentOpen(true)}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-white px-2.5 py-1 text-xs font-medium text-black transition hover:bg-neutral-200"
-                  title="Open Lucky9 Agent (⌘J)"
-                >
-                  <Sparkles size={13} />
-                  <span>Lucky9 Agent</span>
-                  <kbd className="ml-0.5 hidden rounded bg-black/10 px-1 font-mono text-[10px] text-black/70 lg:inline">⌘J</kbd>
-                </button>
-              </>
-            )}
           </div>
         </header>
 
@@ -192,19 +183,26 @@ export function AppShell() {
           <main className="min-w-0 flex-1 overflow-auto">
             <Outlet context={{ askAi: openAiWithPrompt }} />
           </main>
-          <AgentPanel
-            page={page}
-            open={agentOpen}
-            overlayOnly={!isDockedRoute}
-            onClose={() => setAgentOpen(false)}
-            pendingPrompt={pendingPrompt}
-            onPromptConsumed={() => setPendingPrompt(null)}
-          />
+          <AgentPanel open={agentOpen} overlayOnly={false} onClose={() => setAgentOpen(false)} />
+          {!agentOpen && (
+            <button
+              type="button"
+              onClick={() => setAgentOpen(true)}
+              className="absolute right-0 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2 rounded-l-lg border border-r-0 border-white/15 bg-white px-2 py-4 text-black shadow-float"
+              title="Open Lucky9 Agent (⌘J)"
+              aria-label="Open Lucky9 Agent"
+            >
+              <L9Mark size={22} inverted />
+              <span className="text-[11px] font-semibold tracking-wide [writing-mode:vertical-rl]">Lucky9 Agent</span>
+            </button>
+          )}
         </div>
       </div>
 
       <CommandPalette open={palette} onClose={() => setPalette(false)} onAskAi={openAiWithPrompt} />
-      {toast && <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md bg-surface px-3 py-2 text-xs shadow-float hairline">{toast}</div>}
+      {toast && (
+        <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-md bg-surface px-3 py-2 text-xs shadow-float hairline">{toast}</div>
+      )}
     </div>
   );
 }

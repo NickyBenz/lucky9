@@ -6,6 +6,7 @@ from app.repositories import (
     drivers,
     financial_periods,
     photo_requests,
+    rentals,
     status_history,
     work_orders,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "drivers",
     "financial_periods",
     "photo_requests",
+    "rentals",
     "status_history",
     "work_orders",
 ]

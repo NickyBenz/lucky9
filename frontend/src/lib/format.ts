@@ -30,6 +30,27 @@ export function formatTime(value: string | null | undefined) {
   return `${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Hong_Kong" })} HKT`;
 }
 
+export function formatDateTime(value: string | null | undefined) {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return `${d.toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Hong_Kong",
+  })} HKT`;
+}
+
+export function rentalEntryLabel(kind: string) {
+  if (kind === "revenue") return "Driver revenue";
+  if (kind === "fuel") return "Fuel";
+  if (kind === "tolls") return "Tolls";
+  if (kind === "cost") return "Other cost";
+  return kind;
+}
+
 export function sourceLabel(source: string) {
   if (source === "ai_agent_mcp") return "AI agent (chat)";
   if (source === "detailer_ios") return "Detailer (iOS)";

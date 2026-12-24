@@ -1,17 +1,24 @@
 import { useMemo, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import { api } from "../../api/client";
-import type { Car, StatusHistory } from "../../api/types";
+import type { Car, Rental, StatusHistory } from "../../api/types";
 import { Drawer } from "../../components/Drawer";
 import { Modal } from "../../components/Modal";
 import { StatusBadge } from "../../components/StatusBadge";
 import { formatTime, sourceLabel } from "../../lib/format";
+import { ChartCard, DonutChart } from "../../components/charts";
+import { RentalDrawer } from "../inventory/RentalDrawer";
 import { useFleet } from "../../store/FleetContext";
 import { FleetMap } from "./FleetMap";
 
 export function StatusPage() {
-  const { allCars: cars, detailers, drivers, refresh, showToast } = useFleet();
+  const outlet = useOutletContext<{ askAi?: (prompt: string) => void } | undefined>();
+  const ask = outlet?.askAi || (() => undefined);
+  const { allCars: cars, rentals, detailers, drivers, refresh, showToast } = useFleet();
   const [view, setView] = useState<"board" | "map">("board");
   const [selected, setSelected] = useState<Car | null>(null);
+  const [selectedRental, setSelectedRental] = useState<string | null>(null);
+  const runningRentals = rentals.filter((rental: Rental) => rental.on_map);
   const [history, setHistory] = useState<StatusHistory[]>([]);
   const [sendOpen, setSendOpen] = useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
@@ -36,6 +43,33 @@ export function StatusPage() {
 
   return (
     <div className="flex h-full flex-col p-4">
+      <div className="mb-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <ChartCard title="Fleet right now">
+          <DonutChart
+            center={String(cars.length + runningRentals.length)}
+            caption="On fleet"
+            data={[
+              { name: "Own cars in use", value: columns.in_use.length, fill: "#FFFFFF" },
+              { name: "Idle", value: columns.idle.length, fill: "#A3A3A3" },
+              { name: "Detailing", value: columns.detailing.length, fill: "#525252" },
+              { name: "Rented", value: runningRentals.length, fill: "#D4D4D4" },
+            ]}
+          />
+        </ChartCard>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {[
+            ["In use", columns.in_use.length],
+            ["Idle", columns.idle.length],
+            ["Detailing", columns.detailing.length],
+            ["Rented", runningRentals.length],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="rounded-[8px] bg-surface p-3 hairline">
+              <div className="text-[11px] uppercase tracking-wide text-faint">{label}</div>
+              <div className="tabular mt-1 text-xl font-semibold text-white">{value}</div>
+            </div>
+          ))}
+        </div>
+      </div>
       <div className="mb-3 flex items-center gap-2">
         <button
           className={`rounded-md px-2.5 py-1 text-xs transition ${view === "board" ? "bg-white font-medium text-black" : "text-mute hover:bg-hover hover:text-white"}`}
@@ -62,7 +96,7 @@ export function StatusPage() {
             <section key={key} className="flex min-h-0 flex-col rounded-[8px] bg-surface hairline">
               <header className="flex items-center justify-between border-b border-white/10 px-3 py-2 text-xs">
                 <span>{label}</span>
-                <span className="tabular text-mute">{list.length}</span>
+                <span className="tabular text-mute">{key === "in_use" ? list.length + runningRentals.length : list.length}</span>
               </header>
               <div className="space-y-2 overflow-y-auto p-2">
                 {list.map((car) => (
@@ -81,6 +115,30 @@ export function StatusPage() {
                     </div>
                   </button>
                 ))}
+                {key === "in_use" &&
+                  runningRentals.map((rental) => (
+                    <button
+                      key={rental.rental_id}
+                      className="w-full rounded-md bg-canvas p-3 text-left hairline hover:bg-hover"
+                      onClick={() => setSelectedRental(rental.rental_id)}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="tabular text-xs">{rental.rental_id}</span>
+                        <span className="rounded-md border border-white/20 bg-white/[0.08] px-2 py-0.5 text-[11px] font-medium text-white">
+                          Rented
+                        </span>
+                      </div>
+                      <div className="mt-1 text-sm">
+                        {rental.make} {rental.model}
+                      </div>
+                      <div className="tabular text-[11px] text-mute">
+                        {rental.plate} · {rental.driver_name}
+                      </div>
+                      <div className="mt-1 text-[11px] text-faint">
+                        {rental.location} · {rental.speed_kmh ?? 0} km/h
+                      </div>
+                    </button>
+                  ))}
               </div>
             </section>
           ))}
@@ -89,13 +147,17 @@ export function StatusPage() {
         <div className="min-h-0 flex-1">
           <FleetMap
             cars={cars}
+            rentals={rentals}
             onSelect={(id) => {
               const car = cars.find((c) => c.car_id === id);
               if (car) openCar(car);
             }}
+            onSelectRental={(id) => setSelectedRental(id)}
           />
         </div>
       )}
+
+      <RentalDrawer rentalId={selectedRental} onClose={() => setSelectedRental(null)} onAsk={ask} />
 
       <Drawer open={!!selected} title={selected ? `${selected.car_id} status` : "Status"} onClose={() => setSelected(null)}>
         {selected && (

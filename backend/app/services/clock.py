@@ -24,6 +24,31 @@ def now_iso() -> str:
     return now_hkt().isoformat()
 
 
+def demo_now() -> datetime:
+    """Demo calendar date with the current Hong Kong clock time."""
+    wall = now_hkt()
+    day = demo_today_date()
+    return datetime(day.year, day.month, day.day, wall.hour, wall.minute, wall.second, wall.microsecond, tzinfo=HKT)
+
+
+def demo_now_iso() -> str:
+    return demo_now().isoformat()
+
+
+def parse_datetime(value: str) -> datetime:
+    text = (value or "").strip()
+    if not text:
+        raise ValueError("datetime is required")
+    if len(text) == 10:
+        return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=HKT)
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    dt = datetime.fromisoformat(text)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=HKT)
+    return dt.astimezone(HKT)
+
+
 def add_days(date_str: str, days: int) -> str:
     dt = datetime.strptime(date_str, "%Y-%m-%d").date()
     return (dt + timedelta(days=days)).isoformat()

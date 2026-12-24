@@ -54,6 +54,19 @@ export const api = {
     request(`/cars/${carId}/assign-driver`, { method: "POST", body: JSON.stringify({ driver_id }) }),
   returnCar: (carId: string) => request(`/cars/${carId}/return-car`, { method: "POST" }),
   financials: (period: string) => request<import("./types").MarginsSummary>(`/financials?period=${period}`),
+  rentals: (params?: Record<string, string>) => {
+    const q = params ? `?${new URLSearchParams(params)}` : "";
+    return request<{ rentals: import("./types").Rental[]; count: number }>(`/rentals${q}`);
+  },
+  rental: (id: string) => request<{ rental: import("./types").Rental }>(`/rentals/${id}`),
+  createRental: (payload: Record<string, unknown>) =>
+    request<{ rental: import("./types").Rental }>("/rentals", { method: "POST", body: JSON.stringify(payload) }),
+  logRentalEntry: (id: string, payload: Record<string, unknown>) =>
+    request<{ rental: import("./types").Rental }>(`/rentals/${id}/entries`, { method: "POST", body: JSON.stringify(payload) }),
+  deleteRentalEntry: (id: string, entryId: string) =>
+    request<{ rental: import("./types").Rental }>(`/rentals/${id}/entries/${entryId}`, { method: "DELETE" }),
+  updateRental: (id: string, payload: Record<string, unknown>) =>
+    request<{ rental: import("./types").Rental }>(`/rentals/${id}/update`, { method: "POST", body: JSON.stringify(payload) }),
   carFinancials: (carId: string, period: string) => request<import("./types").FinancialRow>(`/financials/${carId}?period=${period}`),
   logCost: (payload: Record<string, unknown>) => request("/financials/costs", { method: "POST", body: JSON.stringify(payload) }),
   resetDemo: () => request("/demo/reset", { method: "POST" }),

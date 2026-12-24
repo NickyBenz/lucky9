@@ -22,7 +22,7 @@ class Config:
     SAMPLE_PHOTO_DIR = os.getenv("SAMPLE_PHOTO_DIR", str(ROOT / "sample_photos"))
     MCP_SERVER_URL = os.getenv("MCP_SERVER_URL", "http://localhost:8001/mcp")
     DEMO_TODAY = os.getenv("DEMO_TODAY", "2026-12-22")
-    COMPANY_SHARE = 0.30
+    COMPANY_SHARE = float(os.getenv("COMPANY_SHARE", "0.30"))
     TIMEZONE = "Asia/Hong_Kong"
     TESTING = False
 

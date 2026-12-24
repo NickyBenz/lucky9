@@ -20,6 +20,9 @@ WRITE_TOOLS = {
     "complete_work_order",
     "log_car_cost",
     "update_inventory_view",
+    "create_rental",
+    "log_rental_entry",
+    "update_rental",
 }
 
 MAX_TOOL_ROUNDS = 8
@@ -117,9 +120,89 @@ def _history_for_model(session: dict[str, Any]) -> list[dict[str, Any]]:
     return messages
 
 
-def _run_tool_loop(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+STEP_LABELS = {
+    "list_cars": "Checking the fleet",
+    "get_car": "Checking the car",
+    "get_inventory_stats": "Checking fleet counts",
+    "list_detailers": "Checking detailers",
+    "list_work_orders": "Checking work orders",
+    "list_photo_requests": "Checking photo evidence",
+    "get_fleet_telemetry": "Checking live locations",
+    "get_margins_summary": "Checking margins",
+    "get_car_financials": "Checking car margin",
+    "list_rentals": "Checking rented cars",
+    "get_rental": "Checking the rental",
+    "update_car_status": "Updating car status",
+    "request_photo_evidence": "Requesting photo evidence",
+    "assign_detailer_work_order": "Creating the work order",
+    "complete_work_order_task": "Completing the task",
+    "complete_work_order": "Completing the work order",
+    "log_car_cost": "Logging the cost",
+    "update_inventory_view": "Updating the inventory view",
+    "create_rental": "Starting the rental",
+    "log_rental_entry": "Logging the rental entry",
+    "update_rental": "Updating the rental",
+}
+
+
+def _step_label(name: str, args: dict[str, Any]) -> str:
+    base = STEP_LABELS.get(name, name.replace("_", " "))
+    target = args.get("car_id") or args.get("rental_id") or args.get("work_order_id")
+    return f"{base}: {target}" if target else base
+
+
+def _windows_from_payload(name: str, payload: dict[str, Any]) -> list[dict[str, Any]]:
+    windows: list[dict[str, Any]] = []
+
+    def add(kind: str, record_id: str | None, title: str, href: str, record: dict[str, Any]) -> None:
+        if not record_id:
+            return
+        windows.append({"kind": kind, "id": record_id, "title": title, "href": href, "record": record})
+
+    car = payload.get("car")
+    if isinstance(car, dict) and car.get("car_id"):
+        add("car", car["car_id"], f"{car['car_id']} · {car.get('plate') or ''}".strip(" ·"), "/", car)
+    for item in payload.get("cars") or []:
+        if isinstance(item, dict) and item.get("car_id") and not item.get("rented"):
+            add("car", item["car_id"], f"{item['car_id']} · {item.get('plate') or ''}".strip(" ·"), "/", item)
+            if len([w for w in windows if w["kind"] == "car"]) >= 4:
+                break
+    work_order = payload.get("work_order")
+    if isinstance(work_order, dict) and work_order.get("work_order_id"):
+        add(
+            "work_order",
+            work_order["work_order_id"],
+            f"{work_order['work_order_id']} · {work_order.get('car_id') or ''}".strip(" ·"),
+            "/detailers",
+            work_order,
+        )
+    rental = payload.get("rental")
+    if isinstance(rental, dict) and rental.get("rental_id"):
+        add("rental", rental["rental_id"], f"{rental['rental_id']} · {rental.get('plate') or ''}".strip(" ·"), "/", rental)
+    for item in payload.get("rentals") or []:
+        if isinstance(item, dict) and item.get("rental_id"):
+            add("rental", item["rental_id"], f"{item['rental_id']} · {item.get('plate') or ''}".strip(" ·"), "/", item)
+            if len([w for w in windows if w["kind"] == "rental"]) >= 4:
+                break
+    photos = _photo_requests_from_payload(payload)
+    for photo in photos[:4]:
+        add("photo", photo.get("request_id"), photo.get("prompt") or photo.get("request_id"), "/detailers", photo)
+    if name in {"get_margins_summary", "get_car_financials"}:
+        record_id = payload.get("car_id") or payload.get("period") or "margin"
+        add("margin", str(record_id), "Margin", "/margin", payload)
+    unique: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for window in windows:
+        key = f"{window['kind']}:{window['id']}"
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(window)
+    return unique
+
+
+def _run_tool_loop(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
     client = _client()
-    events: list[dict[str, Any]] = []
     working = list(messages)
     for _ in range(MAX_TOOL_ROUNDS):
         try:
@@ -141,7 +224,8 @@ def _run_tool_loop(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
         tool_calls = msg.tool_calls or []
         if not tool_calls:
             working.append({"role": "assistant", "content": msg.content or ""})
-            return working, events
+            yield {"type": "_loop_done", "working": working}
+            return
 
         assistant_payload: dict[str, Any] = {
             "role": "assistant",
@@ -163,21 +247,32 @@ def _run_tool_loop(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
                 args = json.loads(tc.function.arguments or "{}")
             except json.JSONDecodeError:
                 args = {}
+            step_id = tc.id
+            yield {"type": "step", "id": step_id, "status": "working", "text": _step_label(name, args), "tool": name}
             try:
                 raw = call_tool(name, args)
             except MCPClientError as exc:
                 raw = json.dumps({"ok": False, "error": str(exc)})
             payload = _parse_tool_payload(raw)
             working.append({"role": "tool", "tool_call_id": tc.id, "content": raw})
+            ok = payload.get("success", payload.get("ok", True)) is not False and not payload.get("error")
+            yield {
+                "type": "step",
+                "id": step_id,
+                "status": "done" if ok else "failed",
+                "text": _step_label(name, args),
+                "tool": name,
+            }
             if name in WRITE_TOOLS:
-                ok = payload.get("success", payload.get("ok", True)) is not False and not payload.get("error")
                 pill = payload.get("action_pill") or (
                     f"{name} failed: {payload.get('error')}" if not ok else f"{name} completed"
                 )
-                events.append({"type": "action_pill", "ok": bool(ok), "text": pill, "tool": name, "result": payload})
+                yield {"type": "action_pill", "ok": bool(ok), "text": pill, "tool": name, "result": payload}
             photos = _photo_requests_from_payload(payload)
             if photos:
-                events.append({"type": "photo_evidence", "photos": photos, "tool": name})
+                yield {"type": "photo_evidence", "photos": photos, "tool": name}
+            for window in _windows_from_payload(name, payload):
+                yield {"type": "window", "window": window, "tool": name}
             if name == "update_inventory_view":
                 ui = payload.get("ui_action") or {
                     "sort": args.get("sort"),
@@ -185,7 +280,7 @@ def _run_tool_loop(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
                     "filters": args.get("filters") or {},
                     "flag_overdue": bool(args.get("flag_overdue")),
                 }
-                events.append({"type": "ui_action", "action": ui})
+                yield {"type": "ui_action", "action": ui}
     raise AgentUnavailable("AI agent unavailable: the AI service returned an error (too many tool calls). Please try again.")
 
 
@@ -242,8 +337,13 @@ def run_chat(
     session["messages"].append({"role": "user", "content": message, "at": now_iso()})
     _save_session(session)
 
-    working, events = _run_tool_loop(model_messages, tools)
-    for event in events:
+    working: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
+    for event in _run_tool_loop(model_messages, tools):
+        if event.get("type") == "_loop_done":
+            working = event.get("working") or []
+            continue
+        events.append(event)
         yield event
 
     # If the last assistant message already has content and no pending tool calls, stream it as tokens.
@@ -269,6 +369,8 @@ def run_chat(
             "content": final_text,
             "action_pills": [e for e in events if e.get("type") == "action_pill"],
             "photos": [photo for e in events if e.get("type") == "photo_evidence" for photo in (e.get("photos") or [])],
+            "steps": [e for e in events if e.get("type") == "step" and e.get("status") != "working"],
+            "windows": [e.get("window") for e in events if e.get("type") == "window"],
             "at": now_iso(),
         }
     )

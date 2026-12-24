@@ -11,6 +11,7 @@ from app.repositories import cars
 from app.repositories.base import collection
 from app.services.clock import now_iso
 from app.services.event_bus import event_bus
+from app.services.rental_service import map_rentals, tick_rentals
 
 _started = False
 _lock = threading.Lock()
@@ -35,9 +36,28 @@ def telemetry_snapshot() -> list[dict[str, Any]]:
             "location_live": car["status"] == "in_use",
             "location_note": None if car["status"] == "in_use" else "Last known — not live",
             "telemetry_updated_at": car.get("telemetry_updated_at"),
-            "simulated": True,
+            "rented": False,
         }
         out.append(item)
+    for rental in map_rentals():
+        out.append(
+            {
+                "car_id": rental["rental_id"],
+                "rental_id": rental["rental_id"],
+                "plate": rental["plate"],
+                "status": "in_use",
+                "location": rental.get("location"),
+                "lat": rental.get("lat"),
+                "lng": rental.get("lng"),
+                "speed_kmh": rental.get("speed_kmh"),
+                "location_live": True,
+                "location_note": None,
+                "telemetry_updated_at": rental.get("telemetry_updated_at"),
+                "rented": True,
+                "driver_name": rental.get("driver_name"),
+                "owner_name": rental.get("owner_name"),
+            }
+        )
     return out
 
 
@@ -73,12 +93,12 @@ def tick_once() -> list[dict[str, Any]]:
                 "location": point["label"],
                 "speed_kmh": point["speed_kmh"],
                 "telemetry_updated_at": stamp,
-                "simulated": True,
             }
         )
-    if updated:
-        event_bus.publish("telemetry.updated", {"cars": updated, "simulated": True})
-    return updated
+    rented = tick_rentals()
+    if updated or rented:
+        event_bus.publish("telemetry.updated", {"cars": updated, "rentals": rented})
+    return updated + rented
 
 
 def start_telemetry_loop(app: Flask, interval: float = 4.0) -> None:

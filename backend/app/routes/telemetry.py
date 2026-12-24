@@ -7,4 +7,4 @@ bp = Blueprint("telemetry", __name__)
 
 @bp.get("/telemetry")
 def telemetry():
-    return jsonify({"cars": telemetry_snapshot(), "simulated": True})
+    return jsonify({"cars": telemetry_snapshot()})

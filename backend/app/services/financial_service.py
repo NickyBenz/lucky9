@@ -8,6 +8,7 @@ from app.repositories import cars, costs, financial_periods
 from app.services.catalog import get_enriched_car, list_enriched_cars
 from app.services.clock import demo_today, now_iso
 from app.services.event_bus import event_bus
+from app.services.rental_service import company_share_note, company_share_rate, rentals_summary
 
 COST_FIELD = {
     "servicing": "servicing",
@@ -23,7 +24,10 @@ VALID_PERIODS = {"2026-11", "2026-12"}
 
 
 def _recompute(doc: dict[str, Any]) -> dict[str, Any]:
-    doc["company_share"] = round(doc["gross_trip_revenue"] * 0.30)
+    rate = company_share_rate()
+    doc["company_share"] = round(doc["gross_trip_revenue"] * rate)
+    doc["company_share_rate"] = rate
+    doc["driver_revenue"] = doc["gross_trip_revenue"]
     doc["company_costs"] = (
         doc.get("cleaning", 0)
         + doc.get("servicing", 0)
@@ -48,6 +52,7 @@ def _attach_car(doc: dict[str, Any]) -> dict[str, Any]:
     out["next_service_due"] = car.get("next_service_due")
     out["last_serviced_at"] = car.get("last_serviced_at")
     out["service_overdue"] = car.get("service_overdue")
+    out["driver_revenue"] = out.get("gross_trip_revenue")
     return out
 
 
@@ -68,14 +73,38 @@ def margins_summary(period: str = DEFAULT_PERIOD) -> dict[str, Any]:
     in_use_ids = {c["car_id"] for c in fleet if c["status"] == "in_use"}
     idle_rows = [r for r in rows if r["car_id"] in idle_ids]
     in_use_rows = [r for r in rows if r["car_id"] in in_use_ids]
+    rented = rentals_summary(period)
+    combined_revenue = total_revenue + rented["total_company_revenue"]
+    combined_costs = total_costs + rented["total_costs"]
+    combined_margin = total_margin + rented["total_margin"]
     return {
         "period": period,
-        "company_share_rate": 0.30,
-        "company_share_note": "Illustrative company share of 30% of Uber trip revenue — actual % to be confirmed",
+        "company_share_rate": company_share_rate(),
+        "company_share_note": company_share_note(),
         "total_company_revenue": total_revenue,
         "total_costs": total_costs,
         "total_margin": total_margin,
         "loss_making_count": len(loss_making),
+        "own_fleet": {
+            "total_company_revenue": total_revenue,
+            "total_costs": total_costs,
+            "total_margin": total_margin,
+            "loss_making_count": len(loss_making),
+        },
+        "rented": {
+            "total_company_revenue": rented["total_company_revenue"],
+            "total_costs": rented["total_costs"],
+            "total_margin": rented["total_margin"],
+            "loss_making_count": rented["loss_making_count"],
+            "running_count": rented["running_count"],
+            "rentals": rented["rentals"],
+        },
+        "combined": {
+            "total_company_revenue": combined_revenue,
+            "total_costs": combined_costs,
+            "total_margin": combined_margin,
+            "loss_making_count": len(loss_making) + rented["loss_making_count"],
+        },
         "loss_making_cars": [
             {"car_id": r["car_id"], "plate": r["plate"], "margin": r["margin"], "margin_pct": r["margin_pct"]}
             for r in loss_making
@@ -119,7 +148,7 @@ def car_financials(car_id: str, period: str = DEFAULT_PERIOD) -> dict[str, Any]:
         raise NotFoundError(f"No financials for {car_id} in {period}")
     attached = _attach_car(row)
     attached["cost_log"] = costs.list_all({"car_id": car_id, "period": period})
-    attached["company_share_note"] = "Illustrative company share of 30% of Uber trip revenue — actual % to be confirmed"
+    attached["company_share_note"] = company_share_note()
     return attached
 
 

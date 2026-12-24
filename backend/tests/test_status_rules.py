@@ -69,14 +69,17 @@ def test_reset_is_idempotent(client):
 
 
 def test_mcp_tool_names_present():
+    import ast
     import pathlib
-    import sys
 
-    mcp_dir = pathlib.Path(__file__).resolve().parents[2] / "mcp"
-    sys.path.insert(0, str(mcp_dir))
-    import server  # type: ignore
-
-    names = {tool.name for tool in server.mcp._tool_manager.list_tools()}
+    source = (pathlib.Path(__file__).resolve().parents[2] / "mcp" / "server.py").read_text()
+    tree = ast.parse(source)
+    names = {
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and any(isinstance(dec, ast.Call) and getattr(dec.func, "attr", None) == "tool" for dec in node.decorator_list)
+    }
     expected = {
         "list_cars",
         "get_car",
@@ -94,5 +97,10 @@ def test_mcp_tool_names_present():
         "complete_work_order",
         "log_car_cost",
         "update_inventory_view",
+        "list_rentals",
+        "get_rental",
+        "create_rental",
+        "log_rental_entry",
+        "update_rental",
     }
     assert expected.issubset(names)

@@ -19,7 +19,7 @@ mcp = FastMCP(
     "Lucky9 Fleet MCP",
     instructions=(
         "Lucky9 fleet operations tools. Read live MongoDB-backed fleet state and take "
-        "admin actions such as updating car status, requesting photo evidence, and logging costs."
+        "admin actions such as updating car status, requesting photo evidence, logging costs, and running rented cars."
     ),
     host=MCP_HOST,
     port=MCP_PORT,
@@ -132,7 +132,7 @@ def get_fleet_telemetry() -> str:
 
 @mcp.tool()
 def get_margins_summary(period: str = "2026-11") -> str:
-    """Fleet and per-car margin summary for 2026-11 (November 2026) or 2026-12 (December 2026 MTD)."""
+    """Own-fleet, rented-car and combined margin summary for 2026-11 (November 2026) or 2026-12 (December 2026 MTD). Driver revenue is after Uber's cut."""
     return _dump(_request("GET", "/financials", params={"period": period}))
 
 
@@ -350,6 +350,137 @@ def update_inventory_view(
             "action_pill": "Updated inventory view" + (f" ({', '.join(bits)})" if bits else ""),
         }
     )
+    return _dump(result)
+
+
+def _resolve_rental_id(rental_id: str) -> str:
+    payload = _request("GET", f"/rentals/{rental_id}")
+    if payload.get("ok") is False:
+        listing = _request("GET", "/rentals")
+        needle = rental_id.replace(" ", "").lower()
+        for rental in listing.get("rentals") or []:
+            if rental.get("rental_id") == rental_id or str(rental.get("plate", "")).replace(" ", "").lower() == needle:
+                return rental["rental_id"]
+        return rental_id
+    rental = payload.get("rental") or {}
+    return rental.get("rental_id") or rental_id
+
+
+@mcp.tool()
+def list_rentals(status: str | None = None, period: str | None = None) -> str:
+    """List rented cars and drivers: owner, plate, driver, start and end, time left, rent, fuel, tolls, driver revenue after Uber's cut, Lucky9 share, margin and status."""
+    params = {k: v for k, v in {"status": status, "period": period}.items() if v}
+    return _dump(_request("GET", "/rentals", params=params))
+
+
+@mcp.tool()
+def get_rental(rental_id: str) -> str:
+    """Full record for one rental. rental_id may be an ID (RENT-001) or plate (RX 2201)."""
+    resolved = _resolve_rental_id(rental_id)
+    return _dump(_request("GET", f"/rentals/{resolved}"))
+
+
+@mcp.tool()
+def create_rental(
+    owner_name: str,
+    plate: str,
+    driver_name: str,
+    starts_at: str,
+    ends_at: str,
+    rent_hkd: float,
+    make: str | None = None,
+    model: str | None = None,
+    year: int | None = None,
+    colour: str | None = None,
+) -> str:
+    """Start a rental of an outside owner's car and driver. starts_at and ends_at are Hong Kong date-times. rent_hkd is the rent paid to the owner."""
+    result = _request(
+        "POST",
+        "/rentals",
+        json={
+            "owner_name": owner_name,
+            "plate": plate,
+            "driver_name": driver_name,
+            "starts_at": starts_at,
+            "ends_at": ends_at,
+            "rent_hkd": rent_hkd,
+            "make": make,
+            "model": model,
+            "year": year,
+            "colour": colour,
+        },
+    )
+    if result.get("ok") is False:
+        result["action_pill"] = f"Could not start rental for {plate}: {result.get('error')}"
+        result["success"] = False
+        return _dump(result)
+    rental = result.get("rental") or {}
+    result.update(
+        {
+            "success": True,
+            "rental_id": rental.get("rental_id"),
+            "plate": rental.get("plate") or plate,
+            "action_pill": f"Started {rental.get('rental_id')} · {rental.get('plate') or plate} with {rental.get('driver_name') or driver_name}",
+        }
+    )
+    return _dump(result)
+
+
+@mcp.tool()
+def log_rental_entry(
+    rental_id: str,
+    kind: str,
+    amount_hkd: float,
+    date: str | None = None,
+    note: str | None = None,
+) -> str:
+    """Log driver revenue after Uber's cut, fuel, tolls, or another cost against a rental. kind is revenue, fuel, tolls or cost."""
+    resolved = _resolve_rental_id(rental_id)
+    result = _request(
+        "POST",
+        f"/rentals/{resolved}/entries",
+        json={"kind": kind, "amount_hkd": amount_hkd, "date": date, "note": note},
+    )
+    if result.get("ok") is False:
+        result["action_pill"] = f"Could not log {kind} on {resolved}: {result.get('error')}"
+        result["success"] = False
+        return _dump(result)
+    amount = int(amount_hkd) if float(amount_hkd).is_integer() else amount_hkd
+    labels = {"revenue": "driver revenue", "fuel": "fuel", "tolls": "tolls", "cost": "cost"}
+    result.update(
+        {
+            "success": True,
+            "rental_id": resolved,
+            "action_pill": f"Logged {amount:,} HKD {labels.get(kind, kind)} on {resolved}",
+        }
+    )
+    return _dump(result)
+
+
+@mcp.tool()
+def update_rental(
+    rental_id: str,
+    ends_at: str | None = None,
+    end: bool = False,
+    ended_at: str | None = None,
+) -> str:
+    """Extend a rental to a new end time, or end it. Pass ends_at to extend, or end=true to end."""
+    resolved = _resolve_rental_id(rental_id)
+    result = _request(
+        "POST",
+        f"/rentals/{resolved}/update",
+        json={"ends_at": ends_at, "end": end, "ended_at": ended_at},
+    )
+    if result.get("ok") is False:
+        result["action_pill"] = f"Could not update {resolved}: {result.get('error')}"
+        result["success"] = False
+        return _dump(result)
+    rental = result.get("rental") or {}
+    if end or rental.get("status") == "ended":
+        pill = f"Ended {resolved}"
+    else:
+        pill = f"Extended {resolved} to {rental.get('ends_at') or ends_at}"
+    result.update({"success": True, "rental_id": resolved, "action_pill": pill})
     return _dump(result)
 
 

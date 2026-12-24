@@ -133,7 +133,7 @@ def margin_narrative():
     prompt = (
         f"Write a profitability analysis for period {period} from live financial data. "
         "Cover fleet margin, loss-making cars and their largest cost drivers, revenue of cars in use versus their costs, "
-        "idle-car maintenance costs, and servicing expenditure. Mention the illustrative 30% company share assumption. "
+        "idle-car maintenance costs, servicing expenditure, and rented-car margin. Mention the illustrative 30% company share of driver revenue after Uber's cut. "
         "Give concise recommendations."
     )
     try:

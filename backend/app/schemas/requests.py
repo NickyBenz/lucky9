@@ -62,3 +62,31 @@ class AgentContextRequest(BaseModel):
     selected_car_id: str | None = None
     period: str | None = None
     car_id: str | None = None
+
+
+class RentalCreateRequest(BaseModel):
+    owner_name: str = Field(min_length=1)
+    plate: str = Field(min_length=1)
+    driver_name: str = Field(min_length=1)
+    starts_at: str = Field(min_length=1)
+    ends_at: str = Field(min_length=1)
+    rent_hkd: float = Field(gt=0)
+    make: str | None = None
+    model: str | None = None
+    year: int | None = None
+    colour: str | None = None
+    owner_phone: str | None = None
+    driver_phone: str | None = None
+
+
+class RentalEntryRequest(BaseModel):
+    kind: Literal["revenue", "fuel", "tolls", "cost"]
+    amount_hkd: float = Field(gt=0)
+    date: str | None = None
+    note: str | None = None
+
+
+class RentalUpdateRequest(BaseModel):
+    ends_at: str | None = None
+    end: bool = False
+    ended_at: str | None = None

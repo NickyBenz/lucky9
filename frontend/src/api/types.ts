@@ -120,10 +120,74 @@ export interface InventoryStats {
   share_currently_earning_pct: number;
 }
 
+export type RentalStatus = "booked" | "running" | "past_end" | "ended";
+export type RentalEntryKind = "revenue" | "fuel" | "tolls" | "cost";
+
+export interface RentalEntry {
+  entry_id: string;
+  kind: RentalEntryKind;
+  amount_hkd: number;
+  date: string;
+  note: string | null;
+  logged_at: string;
+  source: string;
+}
+
+export interface Rental {
+  rental_id: string;
+  owner_name: string;
+  owner_phone: string | null;
+  plate: string;
+  make: string;
+  model: string;
+  year: number | null;
+  colour: string | null;
+  driver_name: string;
+  driver_phone: string | null;
+  starts_at: string;
+  ends_at: string;
+  ended_at: string | null;
+  rent_hkd: number;
+  entries: RentalEntry[];
+  location: string;
+  lat: number;
+  lng: number;
+  speed_kmh: number | null;
+  telemetry_updated_at: string | null;
+  status: RentalStatus;
+  status_label: string;
+  time_left_label: string;
+  period: string;
+  driver_revenue: number;
+  fuel: number;
+  tolls: number;
+  other_costs: number;
+  company_share: number;
+  company_share_rate: number;
+  company_costs: number;
+  margin: number;
+  margin_pct: number | null;
+  break_even_driver_revenue: number | null;
+  revenue_still_needed: number | null;
+  location_live: boolean;
+  location_note: string | null;
+  on_map: boolean;
+  rented: true;
+  company_share_note: string;
+}
+
+export interface MoneyTotals {
+  total_company_revenue: number;
+  total_costs: number;
+  total_margin: number;
+  loss_making_count: number;
+}
+
 export interface FinancialRow {
   car_id: string;
   period: string;
   gross_trip_revenue: number;
+  driver_revenue?: number;
   company_share: number;
   cleaning: number;
   servicing: number;
@@ -151,6 +215,9 @@ export interface MarginsSummary {
   total_costs: number;
   total_margin: number;
   loss_making_count: number;
+  own_fleet?: MoneyTotals;
+  rented?: MoneyTotals & { running_count: number; rentals: Rental[] };
+  combined?: MoneyTotals;
   cars: FinancialRow[];
   in_use_comparison: FinancialRow[];
   idle_maintenance: Array<{
@@ -194,11 +261,28 @@ export interface UiAction {
   flag_overdue?: boolean;
 }
 
+export interface AgentStep {
+  id: string;
+  status: "working" | "done" | "failed";
+  text: string;
+  tool?: string;
+}
+
+export interface AgentWindow {
+  kind: "car" | "work_order" | "photo" | "rental" | "margin";
+  id: string;
+  title: string;
+  href: string;
+  record: Record<string, unknown>;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   pills?: Array<{ text: string; ok: boolean }>;
   photos?: PhotoRequest[];
+  steps?: AgentStep[];
+  windows?: AgentWindow[];
   error?: boolean;
 }

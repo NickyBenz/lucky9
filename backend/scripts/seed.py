@@ -20,6 +20,7 @@ COLLECTIONS = [
     "financial_periods",
     "chat_sessions",
     "telemetry_routes",
+    "rentals",
 ]
 
 FLEET = [
@@ -162,6 +163,7 @@ def _financial_doc(period: str, row: tuple) -> dict[str, Any]:
         "gross_trip_revenue": gross,
         "company_share": share,
         "company_share_rate": 0.30,
+        "driver_revenue": gross,
         "cleaning": cleaning,
         "servicing": servicing,
         "idle_maintenance": idle_m,
@@ -182,6 +184,7 @@ def _repos():
         drivers,
         financial_periods,
         photo_requests,
+        rentals,
         status_history,
         work_orders,
     )
@@ -195,6 +198,7 @@ def _repos():
         "drivers": drivers,
         "financial_periods": financial_periods,
         "photo_requests": photo_requests,
+        "rentals": rentals,
         "status_history": status_history,
         "work_orders": work_orders,
         "collection": collection,
@@ -212,6 +216,7 @@ def ensure_indexes() -> None:
     costs = repos["costs"]
     financial_periods = repos["financial_periods"]
     chat_sessions = repos["chat_sessions"]
+    rentals = repos["rentals"]
     collection = repos["collection"]
     cars.ensure_indexes()
     detailers.ensure_indexes()
@@ -222,6 +227,7 @@ def ensure_indexes() -> None:
     costs.ensure_indexes()
     financial_periods.ensure_indexes()
     chat_sessions.ensure_indexes()
+    rentals.ensure_indexes()
     collection("telemetry_routes").create_index("car_id", unique=True)
 
 
@@ -444,19 +450,182 @@ def seed_all() -> None:
     for car_id, points in TELEMETRY_ROUTES.items():
         collection("telemetry_routes").insert_one({"car_id": car_id, "points": points})
 
+    seed_rentals()
+
     if has_app_context():
         storage = current_app.extensions.get("photo_storage")
         if storage:
             storage.reset()
 
 
+def _entry(entry_id: str, kind: str, amount: int, date: str, note: str) -> dict[str, Any]:
+    return {
+        "entry_id": entry_id,
+        "kind": kind,
+        "amount_hkd": amount,
+        "date": date,
+        "note": note,
+        "logged_at": f"{date}T18:00:00+08:00",
+        "source": "seed",
+    }
+
+
+RENTALS = [
+    {
+        "rental_id": "RENT-001",
+        "owner_name": "Chan Wai Keung",
+        "owner_phone": "9123 4401",
+        "plate": "RX 2201",
+        "make": "Toyota",
+        "model": "Prius",
+        "year": 2021,
+        "colour": "White",
+        "driver_name": "Jason Lam",
+        "driver_phone": "6112 8801",
+        "starts_at": "2026-12-18T08:00:00+08:00",
+        "ends_at": "2026-12-25T20:00:00+08:00",
+        "ended_at": None,
+        "rent_hkd": 4200,
+        "location": "Wan Chai",
+        "lat": 22.2783,
+        "lng": 114.1747,
+        "speed_kmh": 22,
+        "telemetry_index": 0,
+        "entries": [
+            _entry("RE-001", "revenue", 9800, "2026-12-19", "Driver revenue after Uber's cut"),
+            _entry("RE-002", "revenue", 8700, "2026-12-21", "Driver revenue after Uber's cut"),
+            _entry("RE-003", "fuel", 620, "2026-12-20", "Fuel"),
+            _entry("RE-004", "tolls", 180, "2026-12-21", "Harbour tunnels"),
+        ],
+    },
+    {
+        "rental_id": "RENT-002",
+        "owner_name": "Mei Ling Ho",
+        "owner_phone": "9234 5512",
+        "plate": "RX 2202",
+        "make": "Honda",
+        "model": "Civic",
+        "year": 2022,
+        "colour": "Black",
+        "driver_name": "Tony Cheung",
+        "driver_phone": "6223 9902",
+        "starts_at": "2026-12-20T07:00:00+08:00",
+        "ends_at": "2026-12-27T19:00:00+08:00",
+        "ended_at": None,
+        "rent_hkd": 5600,
+        "location": "Sha Tin",
+        "lat": 22.3820,
+        "lng": 114.1880,
+        "speed_kmh": 34,
+        "telemetry_index": 0,
+        "entries": [
+            _entry("RE-001", "revenue", 9200, "2026-12-21", "Driver revenue after Uber's cut"),
+            _entry("RE-002", "fuel", 410, "2026-12-21", "Fuel"),
+            _entry("RE-003", "tolls", 95, "2026-12-21", "Lion Rock Tunnel"),
+        ],
+    },
+    {
+        "rental_id": "RENT-003",
+        "owner_name": "Peter Yip",
+        "owner_phone": "9345 6623",
+        "plate": "RX 2203",
+        "make": "Toyota",
+        "model": "Camry",
+        "year": 2020,
+        "colour": "Silver",
+        "driver_name": "Ahmed Khan",
+        "driver_phone": "6334 1103",
+        "starts_at": "2026-11-01T08:00:00+08:00",
+        "ends_at": "2026-11-14T20:00:00+08:00",
+        "ended_at": "2026-11-14T20:00:00+08:00",
+        "rent_hkd": 8400,
+        "location": "Kwun Tong",
+        "lat": 22.3104,
+        "lng": 114.2260,
+        "speed_kmh": None,
+        "telemetry_index": 0,
+        "entries": [
+            _entry("RE-001", "revenue", 22000, "2026-11-07", "Driver revenue after Uber's cut"),
+            _entry("RE-002", "revenue", 20000, "2026-11-14", "Driver revenue after Uber's cut"),
+            _entry("RE-003", "fuel", 1100, "2026-11-10", "Fuel"),
+            _entry("RE-004", "tolls", 340, "2026-11-12", "Tolls"),
+        ],
+    },
+    {
+        "rental_id": "RENT-004",
+        "owner_name": "Susan Ng",
+        "owner_phone": "9456 7734",
+        "plate": "RX 2204",
+        "make": "Hyundai",
+        "model": "Ioniq",
+        "year": 2023,
+        "colour": "Blue",
+        "driver_name": "Carmen Lee",
+        "driver_phone": "6445 2204",
+        "starts_at": "2026-12-08T08:00:00+08:00",
+        "ends_at": "2026-12-18T20:00:00+08:00",
+        "ended_at": "2026-12-18T20:00:00+08:00",
+        "rent_hkd": 7200,
+        "location": "Tsim Sha Tsui",
+        "lat": 22.2976,
+        "lng": 114.1722,
+        "speed_kmh": None,
+        "telemetry_index": 0,
+        "entries": [
+            _entry("RE-001", "revenue", 11000, "2026-12-14", "Driver revenue after Uber's cut"),
+            _entry("RE-002", "fuel", 780, "2026-12-12", "Fuel"),
+            _entry("RE-003", "tolls", 210, "2026-12-16", "Tolls"),
+        ],
+    },
+    {
+        "rental_id": "RENT-005",
+        "owner_name": "David Chow",
+        "owner_phone": "9567 8845",
+        "plate": "RX 2205",
+        "make": "Toyota",
+        "model": "Corolla",
+        "year": 2022,
+        "colour": "Grey",
+        "driver_name": "Ryan Tam",
+        "driver_phone": "6556 3305",
+        "starts_at": "2026-12-24T08:00:00+08:00",
+        "ends_at": "2026-12-31T20:00:00+08:00",
+        "ended_at": None,
+        "rent_hkd": 5600,
+        "location": "Hong Kong",
+        "lat": 22.3193,
+        "lng": 114.1694,
+        "speed_kmh": None,
+        "telemetry_index": 0,
+        "entries": [],
+    },
+]
+
+
+def seed_rentals() -> None:
+    from app.repositories import rentals
+    from app.services.rental_service import RENTAL_ROUTES, _default_location
+
+    for row in RENTALS:
+        doc = dict(row)
+        doc["route"] = RENTAL_ROUTES.get(doc["rental_id"]) or _default_location()["route"]
+        doc["telemetry_updated_at"] = "2026-12-22T15:00:00+08:00" if not doc.get("ended_at") and doc["rental_id"] in {"RENT-001", "RENT-002"} else None
+        doc["created_at"] = doc["starts_at"]
+        doc["created_by"] = "seed"
+        rentals.insert(doc)
+
+
 def seed_if_empty() -> bool:
     repos = _repos()
     ensure_indexes()
-    if repos["cars"].list_all():
-        return False
-    seed_all()
-    return True
+    seeded = False
+    if not repos["cars"].list_all():
+        seed_all()
+        return True
+    if not repos["rentals"].list_all():
+        seed_rentals()
+        seeded = True
+    return seeded
 
 
 def reset_demo() -> None:

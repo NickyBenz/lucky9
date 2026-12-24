@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "../api/client";
-import type { Car, Detailer, Driver, InventoryFilters, InventoryStats, UiAction, WorkOrder } from "../api/types";
+import type { Car, Detailer, Driver, InventoryFilters, InventoryStats, Rental, UiAction, WorkOrder } from "../api/types";
 
 interface FleetState {
   cars: Car[];
@@ -9,6 +9,7 @@ interface FleetState {
   workOrders: WorkOrder[];
   detailers: Detailer[];
   drivers: Driver[];
+  rentals: Rental[];
   live: boolean;
   loading: boolean;
   filters: InventoryFilters;
@@ -39,6 +40,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [detailers, setDetailers] = useState<Detailer[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [rentals, setRentals] = useState<Rental[]>([]);
   const [live, setLive] = useState(false);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState<InventoryFilters>({});
@@ -60,13 +62,14 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       if (v) params[k] = String(v);
     });
     if (sort) params.sort = sort;
-    const [carRes, allRes, statRes, woRes, detRes, drvRes] = await Promise.all([
+    const [carRes, allRes, statRes, woRes, detRes, drvRes, rentRes] = await Promise.all([
       api.cars(params),
       api.cars(),
       api.stats(params),
       api.workOrders(),
       api.detailers(),
       api.drivers(),
+      api.rentals(),
     ]);
     setCars(carRes.cars);
     setAllCars(allRes.cars);
@@ -74,6 +77,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
     setWorkOrders(woRes.work_orders);
     setDetailers(detRes.detailers);
     setDrivers(drvRes.drivers);
+    setRentals(rentRes.rentals);
     setLoading(false);
   }, [filters, sort]);
 
@@ -88,7 +92,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
     const bump = () => {
       refresh().catch(() => undefined);
     };
-    ["car.updated", "work_order.updated", "photo_request.created", "photo_request.uploaded", "cost.logged", "demo.reset", "telemetry.updated", "car.idle_after_detailing"].forEach(
+    ["car.updated", "work_order.updated", "photo_request.created", "photo_request.uploaded", "cost.logged", "demo.reset", "telemetry.updated", "car.idle_after_detailing", "rental.updated"].forEach(
       (name) => es.addEventListener(name, bump),
     );
     es.addEventListener("inventory.view", (ev) => {
@@ -135,6 +139,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       workOrders,
       detailers,
       drivers,
+      rentals,
       live,
       loading,
       filters,
@@ -162,6 +167,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
       workOrders,
       detailers,
       drivers,
+      rentals,
       live,
       loading,
       filters,

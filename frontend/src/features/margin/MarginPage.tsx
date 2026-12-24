@@ -1,19 +1,14 @@
 import { useEffect, useState } from "react";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../../api/client";
 import type { FinancialRow, MarginsSummary } from "../../api/types";
+import { ChartCard, CHART_TOOLTIP, DonutChart } from "../../components/charts";
 import { Drawer } from "../../components/Drawer";
 import { Modal } from "../../components/Modal";
 import { hkd, pct } from "../../lib/format";
 import { useFleet } from "../../store/FleetContext";
 
-const TOOLTIP_STYLE = {
-  background: "#111113",
-  border: "1px solid rgba(255,255,255,0.14)",
-  borderRadius: "8px",
-  color: "#FAFAFA",
-  fontSize: "12px",
-};
+const TOOLTIP_STYLE = CHART_TOOLTIP;
 
 export function MarginPage() {
   const { period, setPeriod, allCars: cars } = useFleet();
@@ -39,7 +34,7 @@ export function MarginPage() {
 
   const waterfall = selected
     ? [
-        { name: "Gross trips", value: selected.gross_trip_revenue },
+        { name: "Driver revenue", value: selected.driver_revenue ?? selected.gross_trip_revenue },
         { name: "Company share", value: selected.company_share },
         { name: "Cleaning", value: -selected.cleaning },
         { name: "Servicing", value: -selected.servicing },
@@ -69,7 +64,94 @@ export function MarginPage() {
         </button>
         <span className="text-[11px] text-faint">{data.company_share_note}</span>
       </div>
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        {[
+          ["Own fleet margin", hkd(data.own_fleet?.total_margin ?? data.total_margin), `${hkd(data.own_fleet?.total_company_revenue ?? data.total_company_revenue)} share`],
+          ["Rented cars margin", hkd(data.rented?.total_margin ?? 0), `${data.rented?.running_count ?? 0} running`],
+          ["Combined margin", hkd(data.combined?.total_margin ?? data.total_margin), `${data.combined?.loss_making_count ?? data.loss_making_count} loss-making`],
+        ].map(([label, value, note]) => (
+          <div key={label} className="rounded-[8px] bg-surface p-3 hairline">
+            <div className="text-[11px] uppercase tracking-wide text-faint">{label}</div>
+            <div className="tabular mt-1 text-lg font-semibold text-white">{value}</div>
+            <div className="mt-1 text-[11px] text-mute">{note}</div>
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <ChartCard title="Margin by car" note="White is profit, grey is a loss">
+          <div className="h-52">
+            <ResponsiveContainer>
+              <BarChart data={data.cars.map((row) => ({ name: row.car_id, margin: row.margin }))}>
+                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <XAxis dataKey="name" stroke="#A1A1AA" fontSize={10} interval={0} />
+                <YAxis stroke="#A1A1AA" fontSize={11} />
+                <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} formatter={(value) => hkd(Number(value))} />
+                <Bar dataKey="margin" name="Margin" radius={[3, 3, 0, 0]}>
+                  {data.cars.map((row) => (
+                    <Cell key={row.car_id} fill={row.margin < 0 ? "#525252" : "#FFFFFF"} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </ChartCard>
+
+        <ChartCard title="Own fleet and rented margin">
+          <div className="h-52">
+            <ResponsiveContainer>
+              <BarChart
+                data={[
+                  { name: "Own fleet", margin: data.own_fleet?.total_margin ?? data.total_margin },
+                  { name: "Rented cars", margin: data.rented?.total_margin ?? 0 },
+                  { name: "Combined", margin: data.combined?.total_margin ?? data.total_margin },
+                ]}
+              >
+                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <XAxis dataKey="name" stroke="#A1A1AA" fontSize={11} />
+                <YAxis stroke="#A1A1AA" fontSize={11} />
+                <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} formatter={(value) => hkd(Number(value))} />
+                <Bar dataKey="margin" name="Margin" fill="#FFFFFF" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </ChartCard>
+
+        <ChartCard title="Cost mix">
+          <DonutChart
+            center={hkd(data.total_costs).replace(" HKD", "")}
+            caption="Costs"
+            data={[
+              { name: "Cleaning", value: data.cars.reduce((sum, row) => sum + row.cleaning, 0), fill: "#FFFFFF" },
+              { name: "Servicing", value: data.cars.reduce((sum, row) => sum + row.servicing, 0), fill: "#D4D4D4" },
+              { name: "Idle maintenance", value: data.cars.reduce((sum, row) => sum + row.idle_maintenance, 0), fill: "#A3A3A3" },
+              { name: "Insurance", value: data.cars.reduce((sum, row) => sum + row.insurance, 0), fill: "#737373" },
+              { name: "Other", value: data.cars.reduce((sum, row) => sum + row.other_operating, 0), fill: "#525252" },
+            ]}
+          />
+        </ChartCard>
+
+        <ChartCard title="Rented-car margin">
+          <div className="h-52">
+            <ResponsiveContainer>
+              <BarChart data={(data.rented?.rentals || []).filter((row) => row.status !== "booked").map((row) => ({ name: row.rental_id, margin: row.margin }))}>
+                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <XAxis dataKey="name" stroke="#A1A1AA" fontSize={11} />
+                <YAxis stroke="#A1A1AA" fontSize={11} />
+                <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} formatter={(value) => hkd(Number(value))} />
+                <Bar dataKey="margin" name="Margin" radius={[3, 3, 0, 0]}>
+                  {(data.rented?.rentals || [])
+                    .filter((row) => row.status !== "booked")
+                    .map((row) => (
+                      <Cell key={row.rental_id} fill={row.margin < 0 ? "#525252" : "#FFFFFF"} />
+                    ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </ChartCard>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[
           ["Company revenue", hkd(data.total_company_revenue)],
           ["Total costs", hkd(data.total_costs)],
@@ -88,7 +170,7 @@ export function MarginPage() {
         <table className="w-full text-left text-xs">
           <thead className="text-[11px] uppercase tracking-wide text-faint">
             <tr>
-              {["Car", "Status", "Gross", "Share 30%", "Costs", "Margin", "Margin %"].map((h) => (
+              {["Car", "Status", "Driver revenue", "Share 30%", "Costs", "Margin", "Margin %"].map((h) => (
                 <th key={h} className="px-3 py-2 font-medium">
                   {h}
                 </th>
@@ -102,7 +184,7 @@ export function MarginPage() {
                   {row.car_id} · {row.plate}
                 </td>
                 <td className="px-3 py-2 text-mute">{row.status_label}</td>
-                <td className="tabular px-3 py-2 text-mute">{hkd(row.gross_trip_revenue)}</td>
+                <td className="tabular px-3 py-2 text-mute">{hkd(row.driver_revenue ?? row.gross_trip_revenue)}</td>
                 <td className="tabular px-3 py-2 text-white">{hkd(row.company_share)}</td>
                 <td className="tabular px-3 py-2 text-mute">{hkd(row.company_costs)}</td>
                 <td className="tabular px-3 py-2">
@@ -122,6 +204,40 @@ export function MarginPage() {
           </tbody>
         </table>
       </section>
+
+      {data.rented && data.rented.rentals.length > 0 && (
+        <section className="overflow-hidden rounded-[8px] bg-surface hairline">
+          <header className="border-b border-white/10 px-3 py-2 text-xs font-medium text-white">Rented cars this period</header>
+          <table className="w-full text-left text-xs">
+            <thead className="text-[11px] uppercase tracking-wide text-faint">
+              <tr>
+                {["Rental", "Driver revenue", "Share", "Rent", "Fuel", "Tolls", "Other", "Margin", "Status"].map((h) => (
+                  <th key={h} className="px-3 py-2 font-medium">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.rented.rentals.map((row) => (
+                <tr key={row.rental_id} className="border-t border-white/5">
+                  <td className="tabular px-3 py-2 text-white">
+                    {row.rental_id} · {row.plate}
+                  </td>
+                  <td className="tabular px-3 py-2 text-mute">{hkd(row.driver_revenue)}</td>
+                  <td className="tabular px-3 py-2 text-white">{hkd(row.company_share)}</td>
+                  <td className="tabular px-3 py-2 text-mute">{hkd(row.rent_hkd)}</td>
+                  <td className="tabular px-3 py-2 text-mute">{hkd(row.fuel)}</td>
+                  <td className="tabular px-3 py-2 text-mute">{hkd(row.tolls)}</td>
+                  <td className="tabular px-3 py-2 text-mute">{hkd(row.other_costs)}</td>
+                  <td className={`tabular px-3 py-2 ${row.margin < 0 ? "text-mute" : "font-semibold text-white"}`}>{hkd(row.margin)}</td>
+                  <td className="px-3 py-2 text-mute">{row.status_label}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       <section className="rounded-[8px] bg-surface p-3 hairline">
         <header className="mb-2 flex items-center justify-between text-xs font-medium text-white">
@@ -234,7 +350,7 @@ export function MarginPage() {
             </div>
             <dl className="grid grid-cols-2 gap-2 text-xs">
               {[
-                ["Gross trip revenue", hkd(selected.gross_trip_revenue)],
+                ["Driver revenue (after Uber's cut)", hkd(selected.driver_revenue ?? selected.gross_trip_revenue)],
                 ["Company share", hkd(selected.company_share)],
                 ["Cleaning", hkd(selected.cleaning)],
                 ["Servicing", hkd(selected.servicing)],

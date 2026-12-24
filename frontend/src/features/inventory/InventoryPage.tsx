@@ -5,6 +5,8 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { formatDate, km } from "../../lib/format";
 import { useFleet } from "../../store/FleetContext";
 import { CarDrawer } from "./CarDrawer";
+import { InventoryCharts } from "./InventoryCharts";
+import { RentedCars } from "./RentedCars";
 
 const FILTER_FIELDS: Array<{ key: keyof ReturnType<typeof useFleet>["filters"]; label: string }> = [
   { key: "make", label: "Make" },
@@ -58,19 +60,9 @@ export function InventoryPage({ onAsk }: { onAsk?: (prompt: string) => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="grid grid-cols-4 gap-3 p-4">
-        {[
-          ["Fleet", stats?.total ?? "—"],
-          ["Currently earning", stats?.currently_earning ?? "—"],
-          ["Idle — available to earn", stats?.idle_available ?? "—"],
-          ["With detailers", stats?.with_detailers ?? "—"],
-        ].map(([label, value]) => (
-          <div key={String(label)} className="rounded-[8px] bg-surface p-3 hairline">
-            <div className="text-[11px] uppercase tracking-wide text-faint">{label}</div>
-            <div className="tabular mt-1 text-xl font-semibold text-white">{value}</div>
-          </div>
-        ))}
-      </div>
+      <div className="px-4 pt-4 text-sm font-semibold text-white">Fleet dashboard</div>
+      <InventoryCharts />
+      <div className="px-4 text-sm font-semibold text-white">Own cars</div>
 
       <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
         {(["", "detailing", "idle", "in_use"] as const).map((status) => (
@@ -227,6 +219,7 @@ export function InventoryPage({ onAsk }: { onAsk?: (prompt: string) => void }) {
         </div>
       </div>
       <CarDrawer carId={selectedCarId} onClose={() => setSelectedCarId(null)} onAsk={ask} />
+      <RentedCars onAsk={ask} />
     </div>
   );
 }

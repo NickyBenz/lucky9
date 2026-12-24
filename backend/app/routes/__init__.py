@@ -8,6 +8,7 @@ from app.routes.events import bp as events_bp
 from app.routes.financials import bp as financials_bp
 from app.routes.health import bp as health_bp
 from app.routes.photo_requests import bp as photo_bp
+from app.routes.rentals import bp as rentals_bp
 from app.routes.telemetry import bp as telemetry_bp
 from app.routes.work_orders import bp as work_orders_bp
 
@@ -21,6 +22,7 @@ def register_blueprints(app: Flask) -> None:
     app.register_blueprint(photo_bp, url_prefix=prefix)
     app.register_blueprint(telemetry_bp, url_prefix=prefix)
     app.register_blueprint(financials_bp, url_prefix=prefix)
+    app.register_blueprint(rentals_bp, url_prefix=prefix)
     app.register_blueprint(demo_bp, url_prefix=prefix)
     app.register_blueprint(events_bp, url_prefix=prefix)
     app.register_blueprint(agent_bp, url_prefix=prefix)

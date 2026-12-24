@@ -3,6 +3,8 @@ import { api, photoUrl } from "../../api/client";
 import type { WorkOrder } from "../../api/types";
 import { Drawer } from "../../components/Drawer";
 import { Modal } from "../../components/Modal";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { ChartCard, CHART_TOOLTIP } from "../../components/charts";
 import { formatTime } from "../../lib/format";
 import { useFleet } from "../../store/FleetContext";
 
@@ -43,7 +45,49 @@ export function DetailerPage() {
           Random photo check
         </button>
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="mb-4 grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <ChartCard title="Checklist progress" note="Tasks done and remaining">
+          <div className="h-44">
+            <ResponsiveContainer>
+              <BarChart
+                data={openOrders.map((wo) => ({
+                  name: wo.car_id,
+                  done: wo.tasks_completed,
+                  left: Math.max(wo.tasks_total - wo.tasks_completed, 0),
+                }))}
+              >
+                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <XAxis dataKey="name" stroke="#A1A1AA" fontSize={11} />
+                <YAxis allowDecimals={false} stroke="#A1A1AA" fontSize={11} />
+                <Tooltip contentStyle={CHART_TOOLTIP} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
+                <Bar dataKey="done" name="Done" stackId="tasks" fill="#FFFFFF" />
+                <Bar dataKey="left" name="Remaining" stackId="tasks" fill="#525252" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </ChartCard>
+        <ChartCard title="Photo evidence">
+          <div className="h-44">
+            <ResponsiveContainer>
+              <BarChart
+                data={openOrders.map((wo) => ({
+                  name: wo.car_id,
+                  pending: wo.pending_photo_count,
+                  uploaded: wo.uploaded_photo_count,
+                }))}
+              >
+                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <XAxis dataKey="name" stroke="#A1A1AA" fontSize={11} />
+                <YAxis allowDecimals={false} stroke="#A1A1AA" fontSize={11} />
+                <Tooltip contentStyle={CHART_TOOLTIP} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
+                <Bar dataKey="uploaded" name="Uploaded" fill="#FFFFFF" radius={[3, 3, 0, 0]} />
+                <Bar dataKey="pending" name="Pending" fill="#525252" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </ChartCard>
+      </div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {openOrders.map((wo) => (
           <button key={wo.work_order_id} className="rounded-[8px] bg-surface p-4 text-left hairline hover:bg-hover" onClick={() => openWo(wo)}>
             <div className="flex items-center justify-between text-xs">
