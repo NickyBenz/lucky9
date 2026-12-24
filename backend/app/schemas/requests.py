@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 
 class StatusUpdateRequest(BaseModel):
-    status: Literal["in_use", "idle", "detailing"]
+    status: Literal["in_use", "idle", "detailing", "pending"]
     driver_id: str | None = None
     detailer_id: str | None = None
     override: bool = False
@@ -15,7 +15,7 @@ class StatusUpdateRequest(BaseModel):
 
 class SendToDetailerRequest(BaseModel):
     detailer_id: str
-    reason: str = "Weekly clean"
+    reason: str = "Servicing"
     tasks: list[str] | None = None
 
 
@@ -23,13 +23,28 @@ class AssignDriverRequest(BaseModel):
     driver_id: str
 
 
+class DetailerCreateRequest(BaseModel):
+    display_name: str = Field(min_length=1)
+    role: str = Field(min_length=1)
+    default_tasks: list[str] | None = None
+
+
 class CompleteTaskRequest(BaseModel):
     completed: bool = True
 
 
 class PhotoRequestCreate(BaseModel):
-    prompt: str = Field(min_length=1)
+    prompt: str | None = None
     requested_by: Literal["admin", "simulated_random"] = "admin"
+    task_id: str | None = None
+
+
+class AddTaskRequest(BaseModel):
+    title: str = Field(min_length=1)
+
+
+class ReviewRequest(BaseModel):
+    note: str | None = None
 
 
 class CostLogRequest(BaseModel):

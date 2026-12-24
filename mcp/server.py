@@ -19,7 +19,8 @@ mcp = FastMCP(
     "Lucky9 Fleet MCP",
     instructions=(
         "Lucky9 fleet operations tools. Read live MongoDB-backed fleet state and take "
-        "admin actions such as updating car status, requesting photo evidence, logging costs, and running rented cars."
+        "admin actions such as sending cars to servicing staff, adding or removing staff, adding servicing tasks, "
+        "requesting photo evidence, signing off or rejecting pending tasks, logging costs, and running rented cars."
     ),
     host=MCP_HOST,
     port=MCP_PORT,
@@ -106,13 +107,13 @@ def get_inventory_stats(filters: dict[str, Any] | None = None) -> str:
 
 @mcp.tool()
 def list_detailers() -> str:
-    """Detailers and their current work orders."""
+    """Servicing staff, each with a name and a role, plus their current cars and tasks."""
     return _dump(_request("GET", "/detailers"))
 
 
 @mcp.tool()
 def list_work_orders(car_id: str | None = None, detailer_id: str | None = None, status: str | None = None) -> str:
-    """Work orders, checklist tasks and progress."""
+    """Servicing jobs with each task status: in maintenance, pending, or signed off."""
     params = {k: v for k, v in {"car_id": car_id, "detailer_id": detailer_id, "status": status}.items() if v}
     return _dump(_request("GET", "/work-orders", params=params))
 
@@ -169,6 +170,7 @@ def update_car_status(
     after = car.get("status") or status
     label = {
         "detailing": "In maintenance (detailing)",
+        "pending": "Pending",
         "idle": "Idle — available to earn",
         "in_use": "Currently being used",
     }.get(after, after)
@@ -186,11 +188,83 @@ def update_car_status(
     return _dump(result)
 
 
-@mcp.tool()
-def request_photo_evidence(car_id: str, prompt: str) -> str:
-    """Create a photo evidence request on the car's open work order with a custom prompt."""
+def _resolve_detailer_id(detailer_id: str) -> str:
+    listing = _request("GET", "/detailers")
+    needle = detailer_id.strip().lower()
+    roster = listing.get("detailers") or []
+    for detailer in roster:
+        if str(detailer.get("detailer_id") or "").lower() == needle or str(detailer.get("display_name") or "").lower() == needle:
+            return detailer["detailer_id"]
+    role_matches = [
+        detailer
+        for detailer in roster
+        if needle in {str(detailer.get("role") or "").lower(), str(detailer.get("role_label") or "").lower()}
+    ]
+    if len(role_matches) == 1:
+        return role_matches[0]["detailer_id"]
+    return detailer_id
+
+
+def _open_servicing_job(car_id: str | None = None, work_order_id: str | None = None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    if work_order_id:
+        payload = _request("GET", f"/work-orders/{work_order_id}")
+        if payload.get("ok") is False:
+            return None, payload
+        return payload.get("work_order") or {}, None
+    if not car_id:
+        return None, {"ok": False, "error": "Name the car or the work order"}
     resolved = _resolve_car_id(car_id)
-    result = _request("POST", f"/cars/{resolved}/photo-requests", json={"prompt": prompt, "requested_by": "admin"})
+    car = _request("GET", f"/cars/{resolved}")
+    if car.get("ok") is False:
+        return None, car
+    wo_id = (car.get("car") or {}).get("active_work_order_id")
+    if not wo_id:
+        return None, {"ok": False, "error": f"{resolved} is not in servicing"}
+    payload = _request("GET", f"/work-orders/{wo_id}")
+    if payload.get("ok") is False:
+        return None, payload
+    return payload.get("work_order") or {}, None
+
+
+def _resolve_task(order: dict[str, Any], task_id: str | None = None, task: str | None = None) -> tuple[dict[str, Any] | None, str | None]:
+    tasks = order.get("tasks") or []
+    if task_id:
+        for item in tasks:
+            if item.get("task_id") == task_id:
+                return item, None
+    needle = (task or task_id or "").strip().lower()
+    if needle:
+        exact = [item for item in tasks if str(item.get("title") or "").lower() == needle]
+        partial = [item for item in tasks if needle in str(item.get("title") or "").lower()]
+        matches = exact or partial
+        if len(matches) == 1:
+            return matches[0], None
+        if len(matches) > 1:
+            titles = ", ".join(item.get("title") or item.get("task_id") for item in matches)
+            return None, f"Several tasks match '{task or task_id}': {titles}"
+    if not needle and len(tasks) == 1:
+        return tasks[0], None
+    titles = ", ".join(f"{item.get('task_id')} {item.get('title')} ({item.get('status')})" for item in tasks)
+    return None, f"Name the task. Current tasks: {titles}"
+
+
+@mcp.tool()
+def request_photo_evidence(car_id: str, prompt: str, task_id: str | None = None, task: str | None = None) -> str:
+    """Request photo evidence for a task on a pending car. Identify the task by task_id or title."""
+    resolved = _resolve_car_id(car_id)
+    order, error = _open_servicing_job(car_id=resolved)
+    if error:
+        error["action_pill"] = f"Could not request photo evidence for {resolved}: {error.get('error')}"
+        error["success"] = False
+        return _dump(error)
+    chosen, task_error = _resolve_task(order or {}, task_id=task_id, task=task)
+    if task_error:
+        return _dump({"ok": False, "success": False, "error": task_error, "action_pill": f"Could not request photo evidence for {resolved}: {task_error}"})
+    result = _request(
+        "POST",
+        f"/cars/{resolved}/photo-requests",
+        json={"prompt": prompt, "requested_by": "admin", "task_id": chosen["task_id"]},
+    )
     if result.get("ok") is False:
         result["action_pill"] = f"Could not request photo evidence for {resolved}: {result.get('error')}"
         result["success"] = False
@@ -202,7 +276,30 @@ def request_photo_evidence(car_id: str, prompt: str) -> str:
             "car_id": resolved,
             "request_id": req.get("request_id"),
             "work_order_id": req.get("work_order_id"),
+            "task_id": req.get("task_id") or chosen["task_id"],
             "action_pill": f"Photo evidence requested for {resolved}: {req.get('prompt') or prompt}",
+        }
+    )
+    return _dump(result)
+
+
+@mcp.tool()
+def simulate_random_photo_check() -> str:
+    """Request photo evidence at random for one task on a pending car."""
+    result = _request("POST", "/photo-requests/simulate-random")
+    if result.get("ok") is False:
+        result["action_pill"] = f"Could not run a random photo check: {result.get('error')}"
+        result["success"] = False
+        return _dump(result)
+    req = result.get("photo_request") or {}
+    result.update(
+        {
+            "success": True,
+            "car_id": req.get("car_id"),
+            "request_id": req.get("request_id"),
+            "work_order_id": req.get("work_order_id"),
+            "task_id": req.get("task_id"),
+            "action_pill": f"Random photo check requested for {req.get('car_id')}: {req.get('prompt')}",
         }
     )
     return _dump(result)
@@ -215,14 +312,15 @@ def assign_detailer_work_order(
     reason: str | None = None,
     tasks: list[str] | None = None,
 ) -> str:
-    """Create/assign a work order with checklist tasks (default weekly-clean checklist) to a detailer; car → detailing."""
+    """Send a car to a servicing staff member with a task list. Identify them by name, ID, or role if only one person has that role."""
     resolved = _resolve_car_id(car_id)
+    chosen_detailer = _resolve_detailer_id(detailer_id)
     before = _request("GET", f"/cars/{resolved}")
     before_status = ((before.get("car") or {}).get("status")) if before.get("ok") is not False else None
     result = _request(
         "POST",
         f"/cars/{resolved}/send-to-detailer",
-        json={"detailer_id": detailer_id, "reason": reason or "Weekly clean", "tasks": tasks},
+        json={"detailer_id": chosen_detailer, "reason": reason or "Servicing", "tasks": tasks},
     )
     if result.get("ok") is False:
         result["action_pill"] = f"Could not assign {resolved}: {result.get('error')}"
@@ -244,22 +342,171 @@ def assign_detailer_work_order(
     return _dump(result)
 
 
-@mcp.tool()
-def complete_work_order_task(work_order_id: str, task_id: str) -> str:
-    """Mark a work-order task done if requested by admin."""
-    result = _request("PATCH", f"/work-orders/{work_order_id}/tasks/{task_id}", json={"completed": True})
+def _servicing_action(
+    *,
+    car_id: str | None,
+    work_order_id: str | None,
+    task_id: str | None,
+    task: str | None,
+    method: str,
+    path_suffix: str,
+    fail_label: str,
+    ok_label: str,
+    json_body: dict[str, Any] | None = None,
+) -> str:
+    order, error = _open_servicing_job(car_id=car_id, work_order_id=work_order_id)
+    if error:
+        error["success"] = False
+        error["action_pill"] = f"{fail_label}: {error.get('error')}"
+        return _dump(error)
+    chosen, task_error = _resolve_task(order or {}, task_id=task_id, task=task)
+    if task_error:
+        return _dump({"ok": False, "success": False, "error": task_error, "action_pill": f"{fail_label}: {task_error}"})
+    wo_id = (order or {}).get("work_order_id")
+    kwargs = {"json": json_body} if json_body is not None else {}
+    result = _request(method, f"/work-orders/{wo_id}/tasks/{chosen['task_id']}{path_suffix}", **kwargs)
     if result.get("ok") is False:
-        result["action_pill"] = f"Could not complete task {task_id}: {result.get('error')}"
+        result["action_pill"] = f"{fail_label}: {result.get('error')}"
         result["success"] = False
         return _dump(result)
     wo = result.get("work_order") or {}
     result.update(
         {
             "success": True,
-            "work_order_id": work_order_id,
-            "task_id": task_id,
-            "car_id": wo.get("car_id"),
-            "action_pill": f"Completed task {task_id} on {work_order_id}",
+            "work_order_id": wo_id,
+            "task_id": chosen["task_id"],
+            "car_id": wo.get("car_id") or (order or {}).get("car_id"),
+            "action_pill": f"{ok_label}: {chosen.get('title')}",
+        }
+    )
+    return _dump(result)
+
+
+@mcp.tool()
+def add_detailer(display_name: str, role: str, default_tasks: list[str] | None = None) -> str:
+    """Add a servicing staff member with any role name. Optional default_tasks are used when a car is sent to them."""
+    result = _request("POST", "/detailers", json={"display_name": display_name, "role": role, "default_tasks": default_tasks})
+    if result.get("ok") is False:
+        result["action_pill"] = f"Could not add {display_name}: {result.get('error')}"
+        result["success"] = False
+        return _dump(result)
+    detailer = result.get("detailer") or {}
+    result.update(
+        {
+            "success": True,
+            "detailer_id": detailer.get("detailer_id"),
+            "action_pill": f"Added {detailer.get('display_name') or display_name} · {detailer.get('role_label') or role}",
+        }
+    )
+    return _dump(result)
+
+
+@mcp.tool()
+def remove_detailer(detailer_id: str) -> str:
+    """Remove a servicing staff member by name or ID. They must have no cars in servicing."""
+    resolved = _resolve_detailer_id(detailer_id)
+    result = _request("DELETE", f"/detailers/{resolved}")
+    if result.get("ok") is False:
+        result["action_pill"] = f"Could not remove {detailer_id}: {result.get('error')}"
+        result["success"] = False
+        return _dump(result)
+    result.update({"success": True, "detailer_id": resolved, "action_pill": f"Removed {detailer_id}"})
+    return _dump(result)
+
+
+@mcp.tool()
+def complete_work_order_task(
+    work_order_id: str | None = None,
+    task_id: str | None = None,
+    car_id: str | None = None,
+    task: str | None = None,
+) -> str:
+    """Mark a servicing task done. When every task is done, the car becomes pending."""
+    return _servicing_action(
+        car_id=car_id,
+        work_order_id=work_order_id,
+        task_id=task_id,
+        task=task,
+        method="PATCH",
+        path_suffix="",
+        fail_label="Could not mark the task done",
+        ok_label="Marked done",
+        json_body={"completed": True},
+    )
+
+
+@mcp.tool()
+def sign_off_car(car_id: str | None = None, work_order_id: str | None = None, note: str | None = None) -> str:
+    """Sign off a pending car. The note is optional. The car returns to idle."""
+    order, error = _open_servicing_job(car_id=car_id, work_order_id=work_order_id)
+    if error:
+        error["success"] = False
+        error["action_pill"] = f"Could not sign off the car: {error.get('error')}"
+        return _dump(error)
+    wo_id = (order or {}).get("work_order_id")
+    result = _request("POST", f"/work-orders/{wo_id}/sign-off", json={"note": note})
+    if result.get("ok") is False:
+        result["action_pill"] = f"Could not sign off the car: {result.get('error')}"
+        result["success"] = False
+        return _dump(result)
+    result.update(
+        {
+            "success": True,
+            "work_order_id": wo_id,
+            "car_id": (order or {}).get("car_id"),
+            "to_status": "idle",
+            "action_pill": f"Signed off {(order or {}).get('car_id')}",
+        }
+    )
+    return _dump(result)
+
+
+@mcp.tool()
+def reject_car(note: str, car_id: str | None = None, work_order_id: str | None = None) -> str:
+    """Reject a pending car and send it back to servicing. A note is required."""
+    order, error = _open_servicing_job(car_id=car_id, work_order_id=work_order_id)
+    if error:
+        error["success"] = False
+        error["action_pill"] = f"Could not reject the car: {error.get('error')}"
+        return _dump(error)
+    wo_id = (order or {}).get("work_order_id")
+    result = _request("POST", f"/work-orders/{wo_id}/reject", json={"note": note})
+    if result.get("ok") is False:
+        result["action_pill"] = f"Could not reject the car: {result.get('error')}"
+        result["success"] = False
+        return _dump(result)
+    result.update(
+        {
+            "success": True,
+            "work_order_id": wo_id,
+            "car_id": (order or {}).get("car_id"),
+            "to_status": "detailing",
+            "action_pill": f"Rejected {(order or {}).get('car_id')}",
+        }
+    )
+    return _dump(result)
+
+
+@mcp.tool()
+def add_work_order_task(title: str, work_order_id: str | None = None, car_id: str | None = None) -> str:
+    """Add a task to an open servicing job. Identify the job by car ID, plate, or work order ID."""
+    order, error = _open_servicing_job(car_id=car_id, work_order_id=work_order_id)
+    if error:
+        error["success"] = False
+        error["action_pill"] = f"Could not add task: {error.get('error')}"
+        return _dump(error)
+    wo_id = (order or {}).get("work_order_id")
+    result = _request("POST", f"/work-orders/{wo_id}/tasks", json={"title": title})
+    if result.get("ok") is False:
+        result["action_pill"] = f"Could not add task: {result.get('error')}"
+        result["success"] = False
+        return _dump(result)
+    result.update(
+        {
+            "success": True,
+            "work_order_id": wo_id,
+            "car_id": (order or {}).get("car_id"),
+            "action_pill": f"Added task to {(order or {}).get('car_id') or wo_id}: {title}",
         }
     )
     return _dump(result)
@@ -267,7 +514,7 @@ def complete_work_order_task(work_order_id: str, task_id: str) -> str:
 
 @mcp.tool()
 def complete_work_order(work_order_id: str) -> str:
-    """Mark a work order done if requested by admin; car → idle (auto-idle rule)."""
+    """Servicing jobs finish only when a pending car is signed off. This call explains that rule."""
     result = _request("POST", f"/work-orders/{work_order_id}/complete")
     if result.get("ok") is False:
         result["action_pill"] = f"Could not complete {work_order_id}: {result.get('error')}"

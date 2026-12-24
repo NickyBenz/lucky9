@@ -33,6 +33,10 @@ final class SessionStore: ObservableObject {
             connected = true
             errorMessage = nil
             detailers = try await APIClient.shared.detailers()
+            if !detailerId.isEmpty && !detailers.contains(where: { $0.detailer_id == detailerId }) {
+                detailerId = ""
+                workOrders = []
+            }
             if !detailerId.isEmpty {
                 workOrders = try await APIClient.shared.workOrders(detailerId: detailerId)
             }

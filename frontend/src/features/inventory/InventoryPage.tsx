@@ -65,7 +65,7 @@ export function InventoryPage({ onAsk }: { onAsk?: (prompt: string) => void }) {
       <div className="px-4 text-sm font-semibold text-white">Own cars</div>
 
       <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
-        {(["", "detailing", "idle", "in_use"] as const).map((status) => (
+        {(["", "detailing", "pending", "idle", "in_use"] as const).map((status) => (
           <button
             key={status || "all"}
             className={`rounded-md px-2.5 py-1 text-xs transition ${
@@ -75,7 +75,15 @@ export function InventoryPage({ onAsk }: { onAsk?: (prompt: string) => void }) {
             }`}
             onClick={() => setFilters({ ...filters, status: status || undefined })}
           >
-            {status === "" ? "All" : status === "detailing" ? "With detailers" : status === "idle" ? "Idle — available to earn" : "Currently earning"}
+            {status === ""
+              ? "All"
+              : status === "detailing"
+                ? "With detailers"
+                : status === "pending"
+                  ? "Pending review"
+                  : status === "idle"
+                    ? "Idle — available to earn"
+                    : "Currently earning"}
           </button>
         ))}
         <input

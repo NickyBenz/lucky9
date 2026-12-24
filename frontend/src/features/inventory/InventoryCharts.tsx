@@ -149,7 +149,7 @@ export function InventoryCharts() {
           </div>
         </ChartCard>
 
-        <ChartCard title="Open detailer work" note="Tasks done vs remaining">
+        <ChartCard title="Open servicing work" note="Signed off vs remaining">
           <div className="h-40">
             <ResponsiveContainer>
               <BarChart data={workOrderProgress}>

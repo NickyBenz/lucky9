@@ -5,6 +5,7 @@ import type { Car, Rental } from "../../api/types";
 const MARKER_STYLES = {
   in_use: { bg: "#FFFFFF", border: "2px solid #09090B", ring: "0 0 0 2px rgba(255,255,255,0.45)" },
   detailing: { bg: "#A1A1AA", border: "2px solid #09090B", ring: "0 0 0 1px rgba(255,255,255,0.3)" },
+  pending: { bg: "#FFFFFF", border: "2px solid #09090B", ring: "0 0 0 1px rgba(255,255,255,0.45)" },
   idle: { bg: "#27272A", border: "1.5px solid #D4D4D8", ring: "none" },
   rented: { bg: "#0A0A0A", border: "2px solid #FFFFFF", ring: "0 0 0 2px rgba(255,255,255,0.7)" },
 };
@@ -87,7 +88,11 @@ export function FleetMap({
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-[#A1A1AA]" />
-          Detailing
+          Servicing
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-white">
+          <span className="h-2.5 w-2.5 rounded-full bg-white" />
+          Pending
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full border border-[#D4D4D8] bg-[#27272A]" />

@@ -28,6 +28,7 @@ export function StatusPage() {
   const columns = useMemo(
     () => ({
       detailing: cars.filter((c) => c.status === "detailing"),
+      pending: cars.filter((c) => c.status === "pending"),
       idle: cars.filter((c) => c.status === "idle"),
       in_use: cars.filter((c) => c.status === "in_use"),
     }),
@@ -43,7 +44,24 @@ export function StatusPage() {
 
   return (
     <div className="flex h-full flex-col p-4">
-      <div className="mb-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
+      <div className="mb-3 grid grid-cols-2 gap-3 md:grid-cols-5">
+        {[
+          ["Currently earning", columns.in_use.length, "Own cars on the road"],
+          ["Idle", columns.idle.length, "Available to earn"],
+          ["Servicing", columns.detailing.length, "Cars in the workshop"],
+          ["Pending", columns.pending.length, "Waiting for review"],
+          ["Rented", runningRentals.length, "Running now"],
+        ].map(([label, value, note]) => (
+          <div key={String(label)} className="rounded-[8px] bg-surface px-3 py-2.5 hairline">
+            <div className="text-[11px] uppercase tracking-wide text-faint">{label}</div>
+            <div className="mt-1 flex items-baseline justify-between gap-2">
+              <div className="tabular text-xl font-semibold text-white">{value}</div>
+              <div className="truncate text-[11px] text-mute">{note}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mb-3">
         <ChartCard title="Fleet right now">
           <DonutChart
             center={String(cars.length + runningRentals.length)}
@@ -51,24 +69,12 @@ export function StatusPage() {
             data={[
               { name: "Own cars in use", value: columns.in_use.length, fill: "#FFFFFF" },
               { name: "Idle", value: columns.idle.length, fill: "#A3A3A3" },
-              { name: "Detailing", value: columns.detailing.length, fill: "#525252" },
-              { name: "Rented", value: runningRentals.length, fill: "#D4D4D4" },
+              { name: "Servicing", value: columns.detailing.length, fill: "#525252" },
+              { name: "Pending", value: columns.pending.length, fill: "#D4D4D4" },
+              { name: "Rented", value: runningRentals.length, fill: "#737373" },
             ]}
           />
         </ChartCard>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {[
-            ["In use", columns.in_use.length],
-            ["Idle", columns.idle.length],
-            ["Detailing", columns.detailing.length],
-            ["Rented", runningRentals.length],
-          ].map(([label, value]) => (
-            <div key={String(label)} className="rounded-[8px] bg-surface p-3 hairline">
-              <div className="text-[11px] uppercase tracking-wide text-faint">{label}</div>
-              <div className="tabular mt-1 text-xl font-semibold text-white">{value}</div>
-            </div>
-          ))}
-        </div>
       </div>
       <div className="mb-3 flex items-center gap-2">
         <button
@@ -85,10 +91,11 @@ export function StatusPage() {
         </button>
       </div>
       {view === "board" ? (
-        <div className="grid min-h-0 flex-1 grid-cols-3 gap-3">
+        <div className="grid min-h-0 flex-1 grid-cols-4 gap-3">
           {(
             [
               ["detailing", "In maintenance (detailing)", columns.detailing],
+              ["pending", "Pending", columns.pending],
               ["idle", "Idle", columns.idle],
               ["in_use", "Currently being used", columns.in_use],
             ] as const
@@ -227,7 +234,7 @@ export function StatusPage() {
         <select className="mb-3 w-full rounded-md border border-white/10 bg-canvas px-2 py-2 text-sm" value={detailerId} onChange={(e) => setDetailerId(e.target.value)}>
           {detailers.map((d) => (
             <option key={d.detailer_id} value={d.detailer_id}>
-              {d.display_name} ({d.shift})
+              {d.display_name} · {d.role_label || d.role}
             </option>
           ))}
         </select>
@@ -235,7 +242,7 @@ export function StatusPage() {
           className="w-full rounded-md bg-white py-2 text-sm font-medium text-black transition hover:bg-neutral-200"
           onClick={async () => {
             if (!selected) return;
-            await api.sendToDetailer(selected.car_id, detailerId, "Weekly clean");
+            await api.sendToDetailer(selected.car_id, detailerId, "Servicing");
             setSendOpen(false);
             setSelected(null);
             await refresh();

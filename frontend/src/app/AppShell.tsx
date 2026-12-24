@@ -10,7 +10,7 @@ import { useFleet } from "../store/FleetContext";
 const NAV = [
   { to: "/", label: "Inventory" },
   { to: "/status", label: "Car Status" },
-  { to: "/detailers", label: "Detailer CRM" },
+  { to: "/detailers", label: "Servicing" },
   { to: "/margin", label: "Margin & Profitability" },
 ];
 

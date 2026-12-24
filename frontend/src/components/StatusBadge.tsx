@@ -9,6 +9,10 @@ const STYLES: Record<CarStatus, { badge: string; dot: string }> = {
     badge: "border border-white/20 bg-white/[0.08] text-white font-medium",
     dot: "bg-white",
   },
+  pending: {
+    badge: "border border-white/30 bg-white/[0.12] text-white font-medium",
+    dot: "bg-white",
+  },
   idle: {
     badge: "border border-white/12 bg-transparent text-[#A1A1AA]",
     dot: "bg-[#71717A]",
@@ -19,6 +23,7 @@ const LABELS: Record<CarStatus, string> = {
   in_use: "Currently earning",
   idle: "Idle — available to earn",
   detailing: "With detailer",
+  pending: "Pending review",
 };
 
 export function StatusBadge({ status, board = false }: { status: CarStatus; board?: boolean }) {
@@ -27,7 +32,9 @@ export function StatusBadge({ status, board = false }: { status: CarStatus; boar
       ? "Currently being used"
       : status === "detailing"
         ? "In maintenance (detailing)"
-        : "Idle"
+        : status === "pending"
+          ? "Pending"
+          : "Idle"
     : LABELS[status];
   const style = STYLES[status];
   return (

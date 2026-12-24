@@ -34,6 +34,9 @@ export const api = {
     ),
   drivers: () => request<{ drivers: import("./types").Driver[] }>("/drivers"),
   detailers: () => request<{ detailers: import("./types").Detailer[] }>("/detailers"),
+  createDetailer: (payload: { display_name: string; role: string }) =>
+    request<{ detailer: import("./types").Detailer }>("/detailers", { method: "POST", body: JSON.stringify(payload) }),
+  removeDetailer: (detailerId: string) => request(`/detailers/${detailerId}`, { method: "DELETE" }),
   workOrders: (params?: Record<string, string>) => {
     const q = params ? `?${new URLSearchParams(params)}` : "";
     return request<{ work_orders: import("./types").WorkOrder[] }>(`/work-orders${q}`);
@@ -45,11 +48,20 @@ export const api = {
       body: JSON.stringify({ completed }),
     }),
   completeWorkOrder: (id: string) => request(`/work-orders/${id}/complete`, { method: "POST" }),
-  requestPhoto: (wo: string, prompt: string) =>
-    request(`/work-orders/${wo}/photo-requests`, { method: "POST", body: JSON.stringify({ prompt, requested_by: "admin" }) }),
+  requestPhoto: (wo: string, taskId: string, prompt?: string) =>
+    request(`/work-orders/${wo}/photo-requests`, {
+      method: "POST",
+      body: JSON.stringify({ prompt, requested_by: "admin", task_id: taskId }),
+    }),
+  addTask: (wo: string, title: string) =>
+    request<{ work_order: import("./types").WorkOrder }>(`/work-orders/${wo}/tasks`, { method: "POST", body: JSON.stringify({ title }) }),
+  signOffCar: (wo: string, note?: string) =>
+    request<{ work_order: import("./types").WorkOrder }>(`/work-orders/${wo}/sign-off`, { method: "POST", body: JSON.stringify({ note }) }),
+  rejectCar: (wo: string, note: string) =>
+    request<{ work_order: import("./types").WorkOrder }>(`/work-orders/${wo}/reject`, { method: "POST", body: JSON.stringify({ note }) }),
   simulateRandomPhoto: () => request("/photo-requests/simulate-random", { method: "POST" }),
-  sendToDetailer: (carId: string, detailer_id: string, reason: string) =>
-    request(`/cars/${carId}/send-to-detailer`, { method: "POST", body: JSON.stringify({ detailer_id, reason }) }),
+  sendToDetailer: (carId: string, detailer_id: string, reason: string, tasks?: string[]) =>
+    request(`/cars/${carId}/send-to-detailer`, { method: "POST", body: JSON.stringify({ detailer_id, reason, tasks }) }),
   assignDriver: (carId: string, driver_id: string) =>
     request(`/cars/${carId}/assign-driver`, { method: "POST", body: JSON.stringify({ driver_id }) }),
   returnCar: (carId: string) => request(`/cars/${carId}/return-car`, { method: "POST" }),

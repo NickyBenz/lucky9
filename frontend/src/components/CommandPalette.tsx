@@ -5,7 +5,7 @@ import { useFleet } from "../store/FleetContext";
 const MODULES = [
   { label: "Inventory", path: "/" },
   { label: "Car Status", path: "/status" },
-  { label: "Detailer CRM", path: "/detailers" },
+  { label: "Servicing", path: "/detailers" },
   { label: "Margin & Profitability", path: "/margin" },
   { label: "Settings", path: "/settings" },
 ];

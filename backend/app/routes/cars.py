@@ -101,7 +101,7 @@ def list_drivers():
 @bp.post("/cars/<car_id>/photo-requests")
 def post_car_photo_request(car_id: str):
     body = PhotoRequestCreate.model_validate(request.get_json(force=True) or {})
-    return jsonify({"photo_request": create_photo_request_for_car(car_id, body.prompt, body.requested_by)})
+    return jsonify({"photo_request": create_photo_request_for_car(car_id, body.prompt or "", body.requested_by, task_id=body.task_id)})
 
 
 @bp.post("/inventory/view")

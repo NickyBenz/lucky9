@@ -31,7 +31,8 @@ def test_seed_split_and_overdue(client):
     assert stats["total"] == 12
     assert stats["in_use"] == 5
     assert stats["idle"] == 4
-    assert stats["detailing"] == 3
+    assert stats["detailing"] == 2
+    assert stats["pending"] == 1
     assert set(stats["overdue_cleaning"]) == {"L9-009", "L9-010", "L9-012"}
     assert stats["overdue_service"] == ["L9-007"]
 
@@ -42,19 +43,57 @@ def test_detailing_cannot_go_directly_to_in_use(client):
     assert "idle" in res.get_json()["error"]["message"]
 
 
-def test_work_order_complete_sets_idle(client):
-    wo = client.get("/api/v1/work-orders/WO-010").get_json()["work_order"]
-    for task in wo["tasks"]:
-        tick = client.patch(f"/api/v1/work-orders/WO-010/tasks/{task['task_id']}", json={"completed": True})
-        assert tick.status_code == 200
-    blocked = client.post("/api/v1/work-orders/WO-010/complete")
-    assert blocked.status_code == 400
-    upload = client.post("/api/v1/photo-requests/PR-010/upload?sample=true")
-    assert upload.status_code == 200
-    done = client.post("/api/v1/work-orders/WO-010/complete")
-    assert done.status_code == 200
+def test_pending_review_photo_reject_and_sign_off(client):
+    roster = client.get("/api/v1/detailers").get_json()["detailers"]
+    assert {(item["display_name"], item["role_label"]) for item in roster} == {("Mei Ling Chan", "Cleaner"), ("Ho Yin Lau", "Repairman")}
+
+    early_photo = client.post("/api/v1/work-orders/WO-010/photo-requests", json={"task_id": "T1", "prompt": "Wipe the windows"})
+    assert early_photo.status_code == 400
+
+    tick = client.patch("/api/v1/work-orders/WO-010/tasks/T1", json={"completed": True})
+    assert tick.status_code == 200
+    task = next(item for item in tick.get_json()["work_order"]["tasks"] if item["task_id"] == "T1")
+    assert task["status"] == "done"
+    car = client.get("/api/v1/cars/L9-010").get_json()["car"]
+    assert car["status"] == "detailing"
+
+    client.patch("/api/v1/work-orders/WO-010/tasks/T2", json={"completed": True})
+    car = client.get("/api/v1/cars/L9-010").get_json()["car"]
+    assert car["status"] == "pending"
+
+    photo = client.post("/api/v1/work-orders/WO-010/photo-requests", json={"task_id": "T1", "prompt": "Wipe the windows"})
+    assert photo.status_code == 200
+
+    missing_note = client.post("/api/v1/work-orders/WO-010/reject", json={})
+    assert missing_note.status_code == 400
+    rejected = client.post("/api/v1/work-orders/WO-010/reject", json={"note": "Windows still dirty"})
+    assert rejected.status_code == 200
+    car = client.get("/api/v1/cars/L9-010").get_json()["car"]
+    assert car["status"] == "detailing"
+    tasks = rejected.get_json()["work_order"]["tasks"]
+    assert all(item["status"] == "in_maintenance" for item in tasks)
+    assert rejected.get_json()["work_order"]["reject_note"] == "Windows still dirty"
+
+    client.patch("/api/v1/work-orders/WO-010/tasks/T1", json={"completed": True})
+    client.patch("/api/v1/work-orders/WO-010/tasks/T2", json={"completed": True})
+    signed = client.post("/api/v1/work-orders/WO-010/sign-off", json={"note": "Looks good"})
+    assert signed.status_code == 200
     car = client.get("/api/v1/cars/L9-010").get_json()["car"]
     assert car["status"] == "idle"
+
+
+def test_add_and_remove_detailer(client):
+    created = client.post("/api/v1/detailers", json={"display_name": "Alex Wong", "role": "Tyre fitter"})
+    assert created.status_code == 201
+    detailer = created.get_json()["detailer"]
+    assert detailer["display_name"] == "Alex Wong"
+    assert detailer["role_label"] == "Tyre fitter"
+    blocked = client.delete("/api/v1/detailers/DET-01")
+    assert blocked.status_code == 409
+    removed = client.delete(f"/api/v1/detailers/{detailer['detailer_id']}")
+    assert removed.status_code == 200
+    names = {item["display_name"] for item in client.get("/api/v1/detailers").get_json()["detailers"]}
+    assert "Alex Wong" not in names
 
 
 def test_reset_is_idempotent(client):
@@ -64,7 +103,8 @@ def test_reset_is_idempotent(client):
     assert second.status_code == 200
     stats = client.get("/api/v1/cars/stats").get_json()
     assert stats["total"] == 12
-    assert stats["detailing"] == 3
+    assert stats["detailing"] == 2
+    assert stats["pending"] == 1
     assert verify_margin_math() == []
 
 
@@ -92,9 +132,15 @@ def test_mcp_tool_names_present():
         "get_car_financials",
         "update_car_status",
         "request_photo_evidence",
+        "simulate_random_photo_check",
         "assign_detailer_work_order",
         "complete_work_order_task",
         "complete_work_order",
+        "sign_off_car",
+        "reject_car",
+        "add_work_order_task",
+        "add_detailer",
+        "remove_detailer",
         "log_car_cost",
         "update_inventory_view",
         "list_rentals",

@@ -92,7 +92,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
     const bump = () => {
       refresh().catch(() => undefined);
     };
-    ["car.updated", "work_order.updated", "photo_request.created", "photo_request.uploaded", "cost.logged", "demo.reset", "telemetry.updated", "car.idle_after_detailing", "rental.updated"].forEach(
+    ["car.updated", "work_order.updated", "photo_request.created", "photo_request.uploaded", "cost.logged", "demo.reset", "telemetry.updated", "car.idle_after_detailing", "rental.updated", "detailer.updated"].forEach(
       (name) => es.addEventListener(name, bump),
     );
     es.addEventListener("inventory.view", (ev) => {

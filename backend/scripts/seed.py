@@ -5,7 +5,7 @@ from typing import Any
 
 from flask import current_app, has_app_context
 
-from app.constants import WEEKLY_CLEAN_TASKS
+from app.constants import CLEANER_TASKS, REPAIRMAN_TASKS
 
 DEMO_TODAY = "2026-12-22"
 
@@ -35,8 +35,8 @@ FLEET = [
     ("L9-008", "LX 1108", "Toyota", "Prius", 2023, "White", 15200, "idle", None, None, None, "Depot — Kowloon Bay", None, "2026-12-21", "2026-11-01", 2600),
     ("L9-009", "LX 1109", "Nissan", "Sentra", 2021, "Silver", 49800, "idle", None, None, None, "Depot — Kowloon Bay", None, "2026-12-13", "2026-06-30", 6100),
     ("L9-010", "LX 1110", "Toyota", "Corolla", 2020, "White", 62300, "detailing", None, "DET-01", "WO-010", "Detail bay 1", None, "2026-12-14", "2026-07-01", 5900),
-    ("L9-011", "LX 1111", "Honda", "Civic", 2022, "Red", 30500, "detailing", None, "DET-02", "WO-011", "Detail bay 2", None, "2026-12-15", "2026-08-18", 4400),
-    ("L9-012", "LX 1112", "Toyota", "Camry", 2023, "Black", 19800, "detailing", None, "DET-03", "WO-012", "Detail bay 3", None, "2026-12-13", "2026-09-12", 3600),
+    ("L9-011", "LX 1111", "Honda", "Civic", 2022, "Red", 30500, "pending", None, "DET-02", "WO-011", "Detail bay 2", None, "2026-12-15", "2026-08-18", 4400),
+    ("L9-012", "LX 1112", "Toyota", "Camry", 2023, "Black", 19800, "detailing", None, "DET-01", "WO-012", "Detail bay 3", None, "2026-12-13", "2026-09-12", 3600),
 ]
 
 COORDS = {
@@ -52,9 +52,8 @@ COORDS = {
 }
 
 DETAILERS = [
-    {"detailer_id": "DET-01", "display_name": "Maya Tan", "shift": "AM"},
-    {"detailer_id": "DET-02", "display_name": "Chris Vega", "shift": "PM"},
-    {"detailer_id": "DET-03", "display_name": "Riley Park", "shift": "AM"},
+    {"detailer_id": "DET-01", "display_name": "Mei Ling Chan", "shift": "Day", "role": "cleaner", "role_label": "Cleaner", "default_tasks": CLEANER_TASKS},
+    {"detailer_id": "DET-02", "display_name": "Ho Yin Lau", "shift": "Day", "role": "repairman", "role_label": "Repairman", "default_tasks": REPAIRMAN_TASKS},
 ]
 
 DRIVERS = [
@@ -139,14 +138,14 @@ TELEMETRY_ROUTES = {
 }
 
 
-def _tasks(completed_count: int) -> list[dict[str, Any]]:
+def _tasks(titles: list[str], done: bool = False) -> list[dict[str, Any]]:
     tasks = []
-    for i, title in enumerate(WEEKLY_CLEAN_TASKS, start=1):
-        done = i <= completed_count
+    for i, title in enumerate(titles, start=1):
         tasks.append(
             {
                 "task_id": f"T{i}",
                 "title": title,
+                "status": "done" if done else "in_maintenance",
                 "completed": done,
                 "completed_at": "2026-12-22T09:10:00+08:00" if done else None,
             }
@@ -309,9 +308,9 @@ def seed_all() -> None:
             "work_order_id": "WO-010",
             "car_id": "L9-010",
             "detailer_id": "DET-01",
-            "reason": "Weekly clean",
+            "reason": "Clean",
             "status": "open",
-            "tasks": _tasks(0),
+            "tasks": _tasks(CLEANER_TASKS),
             "opened_at": "2026-12-22T08:00:00+08:00",
             "completed_at": None,
         }
@@ -321,9 +320,9 @@ def seed_all() -> None:
             "work_order_id": "WO-011",
             "car_id": "L9-011",
             "detailer_id": "DET-02",
-            "reason": "Weekly clean",
+            "reason": "Repair",
             "status": "open",
-            "tasks": _tasks(3),
+            "tasks": _tasks(REPAIRMAN_TASKS, done=True),
             "opened_at": "2026-12-22T08:15:00+08:00",
             "completed_at": None,
         }
@@ -332,10 +331,10 @@ def seed_all() -> None:
         {
             "work_order_id": "WO-012",
             "car_id": "L9-012",
-            "detailer_id": "DET-03",
-            "reason": "Weekly clean",
+            "detailer_id": "DET-01",
+            "reason": "Clean",
             "status": "open",
-            "tasks": _tasks(1),
+            "tasks": _tasks(CLEANER_TASKS),
             "opened_at": "2026-12-22T08:30:00+08:00",
             "completed_at": None,
         }
@@ -343,43 +342,16 @@ def seed_all() -> None:
 
     photo_requests.insert(
         {
-            "request_id": "PR-010",
-            "work_order_id": "WO-010",
-            "car_id": "L9-010",
-            "requested_by": "simulated_random",
-            "prompt": "Interior after vacuum",
-            "status": "pending",
-            "image_ref": None,
-            "sample_image": "interior-clean-sample.jpg",
-            "requested_at": "2026-12-22T08:05:00+08:00",
-            "uploaded_at": None,
-        }
-    )
-    photo_requests.insert(
-        {
             "request_id": "PR-011",
             "work_order_id": "WO-011",
+            "task_id": "T1",
             "car_id": "L9-011",
             "requested_by": "admin",
-            "prompt": "Dashboard and odometer",
-            "status": "uploaded",
-            "image_ref": "dashboard-sample.jpg",
-            "sample_image": "dashboard-sample.jpg",
-            "requested_at": "2026-12-22T08:20:00+08:00",
-            "uploaded_at": "2026-12-22T09:40:00+08:00",
-        }
-    )
-    photo_requests.insert(
-        {
-            "request_id": "PR-012",
-            "work_order_id": "WO-012",
-            "car_id": "L9-012",
-            "requested_by": "admin",
-            "prompt": "Exterior — front and rear",
+            "prompt": "Fix the engine",
             "status": "pending",
             "image_ref": None,
-            "sample_image": "exterior-sample.jpg",
-            "requested_at": "2026-12-22T08:35:00+08:00",
+            "sample_image": "dashboard-sample.jpg",
+            "requested_at": "2026-12-22T08:20:00+08:00",
             "uploaded_at": None,
         }
     )
@@ -388,6 +360,7 @@ def seed_all() -> None:
         ("L9-001", None, "in_use", "Assigned to driver", "admin_web", "2026-12-22T07:10:00+08:00"),
         ("L9-010", "idle", "detailing", "Sent to detailer", "admin_web", "2026-12-22T08:00:00+08:00"),
         ("L9-011", "idle", "detailing", "Sent to detailer", "admin_web", "2026-12-22T08:15:00+08:00"),
+        ("L9-011", "detailing", "pending", "All servicing tasks completed", "detailer_ios", "2026-12-22T09:10:00+08:00"),
         ("L9-012", "idle", "detailing", "Sent to detailer", "admin_web", "2026-12-22T08:30:00+08:00"),
     ]
     for car_id, frm, to, trigger, source, at in seed_history:
@@ -625,6 +598,14 @@ def seed_if_empty() -> bool:
     if not repos["rentals"].list_all():
         seed_rentals()
         seeded = True
+    roster = repos["detailers"].list_all()
+    if any(not item.get("role") or item.get("display_name") in {"Cleaner", "Repairman", "Maya Tan", "Chris Vega", "Riley Park"} for item in roster):
+        reset_demo()
+        return True
+    cars = repos["cars"].list_all()
+    if not any(car.get("status") == "pending" for car in cars):
+        reset_demo()
+        return True
     return seeded
 
 

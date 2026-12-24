@@ -18,6 +18,10 @@ STATUS_LABELS = {
         "inventory": "With detailer",
         "status": "In maintenance (detailing)",
     },
+    "pending": {
+        "inventory": "Pending review",
+        "status": "Pending",
+    },
 }
 
 SOURCE_LABELS = {
@@ -29,7 +33,10 @@ SOURCE_LABELS = {
 
 def _name_maps() -> tuple[dict[str, str], dict[str, str]]:
     driver_names = {d["driver_id"]: d["display_name"] for d in drivers.list_all()}
-    detailer_names = {d["detailer_id"]: d["display_name"] for d in detailers.list_all()}
+    detailer_names = {
+        d["detailer_id"]: f"{d['display_name']} · {d.get('role_label') or d.get('role') or ''}".rstrip(" ·")
+        for d in detailers.list_all()
+    }
     return driver_names, detailer_names
 
 
@@ -78,22 +85,36 @@ def get_enriched_car(car_id: str) -> dict[str, Any] | None:
     return enrich_car(car)
 
 
+def _normalize_task(task: dict[str, Any]) -> dict[str, Any]:
+    from app.constants import TASK_STATUS_LABELS
+
+    out = dict(task)
+    status = out.get("status")
+    if status not in TASK_STATUS_LABELS:
+        status = "done" if out.get("completed") or status in {"pending", "signed_off"} else "in_maintenance"
+    out["status"] = status
+    out["status_label"] = TASK_STATUS_LABELS[status]
+    out["completed"] = status == "done"
+    return out
+
+
 def work_order_progress(wo: dict[str, Any]) -> dict[str, Any]:
-    tasks = wo.get("tasks") or []
-    done = sum(1 for t in tasks if t.get("completed"))
+    tasks = [_normalize_task(task) for task in (wo.get("tasks") or [])]
+    done = sum(1 for task in tasks if task["status"] == "done")
+    pending_tasks = 0
     photos = photo_requests.list_all({"work_order_id": wo["work_order_id"]})
     pending_photos = [p for p in photos if p["status"] == "pending"]
     uploaded_photos = [p for p in photos if p["status"] == "uploaded"]
-    all_tasks_done = bool(tasks) and done == len(tasks)
-    photos_ready = len(pending_photos) == 0
     out = dict(wo)
+    out["tasks"] = tasks
     out["tasks_completed"] = done
+    out["tasks_pending"] = pending_tasks
     out["tasks_total"] = len(tasks)
     out["progress_label"] = f"{done}/{len(tasks)}"
     out["pending_photo_count"] = len(pending_photos)
     out["uploaded_photo_count"] = len(uploaded_photos)
     out["photo_requests"] = photos
-    out["can_complete"] = wo.get("status") == "open" and all_tasks_done and photos_ready
+    out["can_complete"] = False
     car = cars.get(wo["car_id"])
     detailer = detailers.get(wo["detailer_id"]) if wo.get("detailer_id") else None
     out["plate"] = car["plate"] if car else None
@@ -103,6 +124,7 @@ def work_order_progress(wo: dict[str, Any]) -> dict[str, Any]:
     out["colour"] = car["colour"] if car else None
     out["car_status"] = car["status"] if car else None
     out["detailer_name"] = detailer["display_name"] if detailer else None
+    out["detailer_role"] = (detailer.get("role_label") or detailer.get("role")) if detailer else None
     out["detailer_shift"] = detailer["shift"] if detailer else None
     return out
 

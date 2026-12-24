@@ -45,7 +45,7 @@ struct AssignedCarsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.canvas)
-            .navigationTitle(session.selectedDetailer?.display_name ?? "Assigned cars")
+            .navigationTitle(session.selectedDetailer.map { "\($0.display_name) · \($0.role_label ?? $0.role ?? "Servicing")" } ?? "Assigned cars")
             .navigationDestination(for: WorkOrder.self) { order in
                 WorkOrderDetailView(orderId: order.work_order_id)
             }

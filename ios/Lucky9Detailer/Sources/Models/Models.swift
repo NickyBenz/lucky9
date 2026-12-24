@@ -5,6 +5,8 @@ struct Detailer: Codable, Identifiable, Hashable {
     let detailer_id: String
     let display_name: String
     let shift: String
+    let role: String?
+    let role_label: String?
 }
 
 struct DetailersResponse: Codable {
@@ -17,12 +19,15 @@ struct TaskItem: Codable, Identifiable, Hashable {
     let title: String
     var completed: Bool
     let completed_at: String?
+    var status: String?
+    var status_label: String?
 }
 
 struct PhotoRequest: Codable, Identifiable, Hashable {
     var id: String { request_id }
     let request_id: String
     let work_order_id: String
+    let task_id: String?
     let car_id: String
     let requested_by: String
     let prompt: String
@@ -48,12 +53,15 @@ struct WorkOrder: Codable, Identifiable, Hashable {
     var pending_photo_count: Int
     var photo_requests: [PhotoRequest]
     var can_complete: Bool
+    var car_status: String?
+    var reject_note: String?
     let plate: String?
     let make: String?
     let model: String?
     let year: Int?
     let colour: String?
     let detailer_name: String?
+    let detailer_role: String?
 }
 
 struct WorkOrdersResponse: Codable {

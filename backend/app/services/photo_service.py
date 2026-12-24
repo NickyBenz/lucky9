@@ -42,15 +42,32 @@ def list_photo_requests(car_id: str | None = None, status: str | None = None, wo
     return photo_requests.list_all(query)
 
 
-def create_photo_request(work_order_id: str, prompt: str, requested_by: str = "admin") -> dict[str, Any]:
+def create_photo_request(work_order_id: str, prompt: str | None = None, requested_by: str = "admin", task_id: str | None = None) -> dict[str, Any]:
     wo = work_orders.get(work_order_id)
     if not wo:
         raise NotFoundError(f"Work order {work_order_id} was not found")
     if wo.get("status") != "open":
         raise APIError("Photo evidence can only be requested on an open work order")
+    car = cars.get(wo["car_id"])
+    if not car or car.get("status") != "pending":
+        raise APIError("Photo evidence can only be requested while the car is pending")
+    if not task_id:
+        raise APIError("Choose the task this photo is for")
+    task = next((item for item in wo.get("tasks") or [] if item.get("task_id") == task_id), None)
+    if not task:
+        raise NotFoundError(f"Task {task_id} was not found on {work_order_id}")
+    existing = [
+        photo
+        for photo in photo_requests.list_all({"work_order_id": work_order_id})
+        if photo.get("task_id") == task_id and photo.get("status") == "pending"
+    ]
+    if existing:
+        raise APIError(f"A photo is already waiting for {task.get('title')}")
+    prompt = (prompt or task.get("title") or "Photo evidence").strip()
     req = {
         "request_id": photo_requests.next_id(),
         "work_order_id": work_order_id,
+        "task_id": task_id,
         "car_id": wo["car_id"],
         "requested_by": requested_by,
         "prompt": prompt,
@@ -66,7 +83,7 @@ def create_photo_request(work_order_id: str, prompt: str, requested_by: str = "a
     return req
 
 
-def create_photo_request_for_car(car_id: str, prompt: str, requested_by: str = "admin") -> dict[str, Any]:
+def create_photo_request_for_car(car_id: str, prompt: str, requested_by: str = "admin", task_id: str | None = None) -> dict[str, Any]:
     refuse_if_rented(car_id)
     car = cars.get(car_id)
     if not car:
@@ -74,16 +91,27 @@ def create_photo_request_for_car(car_id: str, prompt: str, requested_by: str = "
     wo_id = car.get("active_work_order_id")
     if not wo_id:
         raise APIError(f"{car_id} does not have an open work order")
-    return create_photo_request(wo_id, prompt, requested_by)
+    return create_photo_request(wo_id, prompt, requested_by, task_id=task_id)
 
 
 def simulate_random_request() -> dict[str, Any]:
-    open_orders = work_orders.list_all({"status": "open"})
-    if not open_orders:
-        raise APIError("There are no open work orders to request photo evidence for")
-    wo = random.choice(open_orders)
-    prompt = random.choice(PROMPTS)
-    return create_photo_request(wo["work_order_id"], prompt, requested_by="simulated_random")
+    pending_tasks = []
+    for wo in work_orders.list_all({"status": "open"}):
+        car = cars.get(wo["car_id"])
+        if not car or car.get("status") != "pending":
+            continue
+        waiting = {
+            photo.get("task_id")
+            for photo in photo_requests.list_all({"work_order_id": wo["work_order_id"]})
+            if photo.get("status") == "pending"
+        }
+        for task in wo.get("tasks") or []:
+            if task.get("task_id") not in waiting:
+                pending_tasks.append((wo, task))
+    if not pending_tasks:
+        raise APIError("There are no pending cars to request photo evidence for")
+    wo, task = random.choice(pending_tasks)
+    return create_photo_request(wo["work_order_id"], task.get("title"), requested_by="simulated_random", task_id=task["task_id"])
 
 
 def upload_photo(request_id: str, file: FileStorage | None = None, use_sample: bool = False) -> dict[str, Any]:

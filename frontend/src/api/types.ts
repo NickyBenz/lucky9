@@ -1,4 +1,4 @@
-export type CarStatus = "in_use" | "idle" | "detailing";
+export type CarStatus = "in_use" | "idle" | "detailing" | "pending";
 
 export interface Car {
   car_id: string;
@@ -44,16 +44,22 @@ export interface StatusHistory {
   at: string;
 }
 
+export type TaskStatus = "in_maintenance" | "done";
+
 export interface Task {
   task_id: string;
   title: string;
+  status: TaskStatus;
+  status_label: string;
   completed: boolean;
   completed_at: string | null;
+  signed_off_at?: string | null;
 }
 
 export interface PhotoRequest {
   request_id: string;
   work_order_id: string;
+  task_id?: string | null;
   car_id: string;
   requested_by: "admin" | "simulated_random";
   prompt: string;
@@ -73,7 +79,11 @@ export interface WorkOrder {
   tasks: Task[];
   opened_at: string;
   completed_at: string | null;
+  reject_note?: string | null;
+  sign_off_note?: string | null;
+  car_status?: string | null;
   tasks_completed: number;
+  tasks_pending?: number;
   tasks_total: number;
   progress_label: string;
   pending_photo_count: number;
@@ -86,6 +96,7 @@ export interface WorkOrder {
   year: number | null;
   colour: string | null;
   detailer_name: string | null;
+  detailer_role?: string | null;
   detailer_shift: string | null;
 }
 
@@ -93,6 +104,9 @@ export interface Detailer {
   detailer_id: string;
   display_name: string;
   shift: string;
+  role?: string;
+  role_label?: string;
+  default_tasks?: string[];
   work_orders?: WorkOrder[];
   open_work_orders?: WorkOrder[];
 }
@@ -109,6 +123,7 @@ export interface InventoryStats {
   in_use: number;
   idle: number;
   detailing: number;
+  pending: number;
   currently_earning: number;
   idle_available: number;
   with_detailers: number;

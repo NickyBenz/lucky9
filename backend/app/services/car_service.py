@@ -9,9 +9,10 @@ from app.services.catalog import enrich_car, get_enriched_car, work_order_progre
 from app.services.clock import demo_today, now_iso
 from app.services.event_bus import event_bus
 from app.services.rental_service import refuse_if_rented
-from app.constants import WEEKLY_CLEAN_TASKS
+from app.constants import DEFAULT_TASKS_BY_ROLE
 
-VALID_STATUSES = {"in_use", "idle", "detailing"}
+VALID_STATUSES = {"in_use", "idle", "detailing", "pending"}
+WORKSHOP_STATUSES = {"detailing", "pending"}
 
 
 def _require_car(car_id: str) -> dict[str, Any]:
@@ -62,23 +63,30 @@ def _assign_driver(car_id: str, driver_id: str) -> None:
     drivers.patch(driver_id, {"assigned_car_id": car_id})
 
 
-def _default_tasks() -> list[dict[str, Any]]:
-    return [
-        {"task_id": f"T{i}", "title": title, "completed": False, "completed_at": None}
-        for i, title in enumerate(WEEKLY_CLEAN_TASKS, start=1)
-    ]
+def _task_doc(task_id: str, title: str) -> dict[str, Any]:
+    return {
+        "task_id": task_id,
+        "title": title,
+        "status": "in_maintenance",
+        "completed": False,
+        "completed_at": None,
+    }
 
 
-def create_work_order(car_id: str, detailer_id: str, reason: str = "Weekly clean", tasks: list[str] | None = None) -> dict[str, Any]:
+def _default_tasks(detailer: dict[str, Any]) -> list[dict[str, Any]]:
+    titles = detailer.get("default_tasks") or DEFAULT_TASKS_BY_ROLE.get(detailer.get("role") or "", []) or ["Complete servicing"]
+    return [_task_doc(f"T{i}", title) for i, title in enumerate(titles, start=1)]
+
+
+def create_work_order(car_id: str, detailer_id: str, reason: str = "Servicing", tasks: list[str] | None = None) -> dict[str, Any]:
     detailer = detailers.get(detailer_id)
     if not detailer:
         raise NotFoundError(f"Detailer {detailer_id} was not found")
     wo_id = work_orders.next_id()
-    task_docs = (
-        [{"task_id": f"T{i}", "title": title, "completed": False, "completed_at": None} for i, title in enumerate(tasks, start=1)]
-        if tasks
-        else _default_tasks()
-    )
+    cleaned = [title.strip() for title in (tasks or []) if title and title.strip()]
+    task_docs = [_task_doc(f"T{i}", title) for i, title in enumerate(cleaned, start=1)] if cleaned else _default_tasks(detailer)
+    if not task_docs:
+        raise APIError("Add at least one task")
     doc = {
         "work_order_id": wo_id,
         "car_id": car_id,
@@ -88,15 +96,17 @@ def create_work_order(car_id: str, detailer_id: str, reason: str = "Weekly clean
         "tasks": task_docs,
         "opened_at": now_iso(),
         "completed_at": None,
+        "reject_note": None,
+        "sign_off_note": None,
     }
     work_orders.insert(doc)
     event_bus.publish("work_order.updated", {"work_order": work_order_progress(doc)})
     return doc
 
 
-def send_to_detailer(car_id: str, detailer_id: str, reason: str = "Weekly clean", tasks: list[str] | None = None) -> dict[str, Any]:
+def send_to_detailer(car_id: str, detailer_id: str, reason: str = "Servicing", tasks: list[str] | None = None) -> dict[str, Any]:
     car = _require_car(car_id)
-    if car["status"] == "detailing" and car.get("active_work_order_id"):
+    if car["status"] in WORKSHOP_STATUSES and car.get("active_work_order_id"):
         raise ConflictError(f"{car_id} is already with a detailer")
     from_status = car["status"]
     _unassign_driver(car)
@@ -127,8 +137,8 @@ def send_to_detailer(car_id: str, detailer_id: str, reason: str = "Weekly clean"
 
 def assign_driver(car_id: str, driver_id: str) -> dict[str, Any]:
     car = _require_car(car_id)
-    if car["status"] == "detailing":
-        raise APIError(f"{car['car_id']} is in maintenance (detailing) and must return to idle before going into use")
+    if car["status"] in WORKSHOP_STATUSES:
+        raise APIError(f"{car['car_id']} is in servicing and must return to idle before going into use")
     from_status = car["status"]
     if car.get("assigned_driver_id") and car["assigned_driver_id"] != driver_id:
         _unassign_driver(car)
@@ -188,14 +198,14 @@ def update_status(
     if current == status and status != "detailing":
         return {"ok": True, "car": enrich_car(car), "from_status": current, "to_status": status, "unchanged": True}
 
-    if current == "detailing" and status == "in_use" and not override:
+    if current in WORKSHOP_STATUSES and status == "in_use" and not override:
         raise APIError(
-            f"{car['car_id']} is in maintenance (detailing) and goes to idle when work is complete, not directly to in use. Pass override to force this change."
+            f"{car['car_id']} is in servicing and goes to idle when work is signed off, not directly to in use. Pass override to force this change."
         )
 
     if status == "detailing":
         chosen = detailer_id or car.get("detailer_id") or "DET-01"
-        return send_to_detailer(car["car_id"], chosen, reason or "Weekly clean")
+        return send_to_detailer(car["car_id"], chosen, reason or "Servicing")
 
     if status == "in_use":
         chosen_driver = driver_id or car.get("assigned_driver_id")
@@ -204,14 +214,14 @@ def update_status(
             if not available:
                 raise APIError("Moving a car to in_use requires a driver")
             chosen_driver = available["driver_id"]
-        if current == "detailing" and override:
+        if current in WORKSHOP_STATUSES and override:
             _close_open_work_order(car, trigger="Admin override to in use")
         return assign_driver(car["car_id"], chosen_driver)
 
     # idle
     if current == "in_use":
         return return_car(car["car_id"])
-    if current == "detailing":
+    if current in WORKSHOP_STATUSES:
         _close_open_work_order(car, trigger=reason or "Returned to idle")
         cars.patch(
             car["car_id"],
@@ -244,6 +254,24 @@ def _close_open_work_order(car: dict[str, Any], trigger: str) -> None:
     wo["completed_at"] = now_iso()
     work_orders.save(wo)
     event_bus.publish("work_order.updated", {"work_order": work_order_progress(wo)})
+
+
+def mark_pending_review(car_id: str, trigger: str = "All servicing tasks completed") -> dict[str, Any]:
+    car = _require_car(car_id)
+    from_status = car["status"]
+    cars.patch(car_id, {"status": "pending"})
+    if from_status != "pending":
+        _append_history(car_id, from_status, "pending", trigger)
+    return _publish_car(car_id)
+
+
+def mark_detailing_after_reject(car_id: str, trigger: str) -> dict[str, Any]:
+    car = _require_car(car_id)
+    from_status = car["status"]
+    cars.patch(car_id, {"status": "detailing"})
+    if from_status != "detailing":
+        _append_history(car_id, from_status, "detailing", trigger)
+    return _publish_car(car_id)
 
 
 def mark_idle_after_detailing(car_id: str, trigger: str = "All detailer tasks complete") -> dict[str, Any]:

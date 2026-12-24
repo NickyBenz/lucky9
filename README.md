@@ -74,7 +74,7 @@ Vite serves the dashboard at [http://localhost:5173](http://localhost:5173) and 
 1. Start the backend so `http://localhost:8000/api/v1/health` is healthy.
 2. Open `ios/Lucky9Detailer/Lucky9Detailer.xcodeproj` in Xcode.
 3. Choose an iPhone Simulator and press Run. Simulator builds do not need a signing team.
-4. Pick Maya Tan (`DET-01`) for the hero work order `WO-010` / `L9-010`.
+4. Pick Mei Ling Chan (`DET-01`, Cleaner) for the hero work order `WO-010` / `L9-010`.
 
 On a physical iPhone, open Settings in the app and set the Server URL to `http://<Mac-LAN-IP>:8000/api/v1`. The Mac and iPhone must be on the same network, and port 8000 must be reachable.
 
@@ -96,11 +96,11 @@ Or connect over Streamable HTTP at `http://localhost:8001/mcp`.
 2. Open `RENT-001` and show rent, fuel, tolls, driver revenue after Uber's cut, Lucky9 share and margin.
 3. Filter Make = Toyota, then Status = With detailer. Ask the agent to group by status, sort by next service due, and flag cars that need attention. Open `L9-010` and read the AI car description.
 4. Open **Car Status**. Show the three columns, including rented cars tagged Rented under currently being used, and the dark Hong Kong map with rented-car markers. Open `L9-001` for live speed/location, then `L9-010` (detailing, no live speed).
-5. Place the Xcode Simulator beside the browser. In **Detailer CRM**, request photo evidence for `L9-010` (“Interior after vacuum”) and optionally click **Random photo check**. Rented cars cannot be sent to a detailer.
-6. In the iOS app, pick Maya Tan, tick `WO-010` tasks, tap **Attach sample photo**, then **Complete Work Order / Mark Ready**. `L9-010` flips to Idle on the web dashboard.
+5. Place the Xcode Simulator beside the browser. In **Servicing**, tick flow starts on the iOS app. Optionally click **Random photo check** after a task is pending. Rented cars cannot be sent to servicing.
+6. In the iOS app, pick Mei Ling Chan and tick a `WO-010` task so it becomes Pending. On the Servicing tab, request a photo, have the detailer tap **Attach sample photo**, then Sign off. After the last task is signed off, `L9-010` flips to Idle.
 7. Return to Inventory, confirm counts, and ask the agent “Which cars are idle?”
-8. In Lucky9 Agent: “Send L9-006 to detailing with Maya Tan.” Then “Demand photo evidence for L9-006: interior after clean.” Watch the web board and iOS app update, including the action pills.
-9. Ask the agent to start a rental, log driver revenue, fuel and tolls, then ask for that rental's margin. Try “Send RENT-001 to detailing with Maya Tan” and confirm it refuses.
+8. In Lucky9 Agent: “Send L9-006 to Mei Ling Chan.” Then tick a task in the iOS app and ask the agent to request photo evidence for that pending task.
+9. Ask the agent to start a rental, log driver revenue, fuel and tolls, then ask for that rental's margin. Try “Send RENT-001 to Mei Ling Chan” and confirm it refuses.
 10. Open **Margin & Profitability** for November 2026. Show own fleet, rented cars and combined margin, `L9-004`, in-use revenue vs costs, idle maintenance, and servicing. Switch to December MTD and ask “Which cars are unprofitable?”
 11. Close by mentioning consultation (meet as needed for bug fixes, updates, and requirement changes). Reset fleet data from **Settings** if needed.
 

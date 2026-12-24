@@ -10,11 +10,18 @@ struct WorkOrderDetailView: View {
     @State private var pickerItem: PhotosPickerItem?
     @State private var showCamera = false
     @State private var activeRequestId: String?
+    @State private var uploading = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let order {
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(Theme.alert)
+                            .luckyCard()
+                    }
                     header(order)
                     checklist(order)
                     photos(order)
@@ -30,6 +37,9 @@ struct WorkOrderDetailView: View {
         .background(Theme.canvas)
         .navigationTitle(order?.car_id ?? "Work order")
         .task { await load() }
+        .onChange(of: session.workOrders) { _, _ in
+            Task { await load() }
+        }
         .onChange(of: pickerItem) { _, item in
             Task { await uploadPicked(item) }
         }
@@ -48,11 +58,20 @@ struct WorkOrderDetailView: View {
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(Theme.mute)
-            Text("\(order.reason) · \(order.detailer_name ?? "") · \(order.status)")
+            Text("\(order.reason) · \(order.detailer_name ?? "")\(order.detailer_role.map { " · \($0)" } ?? "") · \(order.car_status ?? order.status)")
                 .font(.caption)
                 .foregroundStyle(Theme.faint)
+            if let note = order.reject_note, !note.isEmpty {
+                Text("Sent back: \(note)")
+                    .font(.caption)
+                    .foregroundStyle(Theme.ink)
+            }
         }
         .luckyCard()
+    }
+
+    private var lockedForReview: Bool {
+        order?.car_status == "pending"
     }
 
     private func checklist(_ order: WorkOrder) -> some View {
@@ -61,19 +80,28 @@ struct WorkOrderDetailView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.faint)
             ForEach(order.tasks) { task in
-                Button {
-                    Task { await toggle(task) }
-                } label: {
-                    HStack {
-                        Image(systemName: task.completed ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(task.completed ? Theme.earning : Theme.mute)
-                        Text(task.title)
-                            .foregroundStyle(Theme.ink)
-                            .strikethrough(task.completed)
-                        Spacer()
+                VStack(alignment: .leading, spacing: 8) {
+                    Button {
+                        Task { await toggle(task) }
+                    } label: {
+                        HStack {
+                            Image(systemName: task.status == "done" || task.completed ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(task.status == "done" || task.completed ? Theme.earning : Theme.mute)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(task.title)
+                                    .foregroundStyle(Theme.ink)
+                                Text(task.status_label ?? task.status ?? "In maintenance")
+                                    .font(.caption2)
+                                    .foregroundStyle(Theme.faint)
+                            }
+                            Spacer()
+                        }
+                    }
+                    .disabled(order.status != "open" || lockedForReview || task.status == "done" || task.completed)
+                    if let request = pendingPhoto(for: task, in: order) {
+                        photoActions(request)
                     }
                 }
-                .disabled(order.status != "open")
             }
             Text(order.progress_label)
                 .font(.caption)
@@ -96,6 +124,11 @@ struct WorkOrderDetailView: View {
             ForEach(order.photo_requests) { request in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(request.prompt).foregroundStyle(Theme.ink)
+                    if let taskId = request.task_id, let task = order.tasks.first(where: { $0.task_id == taskId }) {
+                        Text(task.title)
+                            .font(.caption)
+                            .foregroundStyle(Theme.mute)
+                    }
                     Text(request.requested_by == "simulated_random" ? "Requested at random" : "Requested by admin")
                         .font(.caption)
                         .foregroundStyle(Theme.mute)
@@ -112,21 +145,7 @@ struct WorkOrderDetailView: View {
                             .monospacedDigit()
                             .foregroundStyle(Theme.faint)
                     } else if order.status == "open" {
-                        HStack {
-                            PhotosPicker(selection: $pickerItem, matching: .images) {
-                                Text("Photos")
-                            }
-                            .simultaneousGesture(TapGesture().onEnded { activeRequestId = request.request_id })
-                            Button("Camera") {
-                                activeRequestId = request.request_id
-                                showCamera = true
-                            }
-                            Button("Attach sample photo") {
-                                Task { await uploadSample(request.request_id) }
-                            }
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.detailing)
+                        photoActions(request)
                     }
                 }
                 .padding(.vertical, 4)
@@ -139,14 +158,60 @@ struct WorkOrderDetailView: View {
         Button {
             Task { await complete() }
         } label: {
-            Text(order.status == "complete" ? "Work order complete" : "Complete Work Order / Mark Ready")
+            Text(order.car_status == "pending" ? "Waiting for admin review" : order.status == "complete" ? "Signed off" : "Tick every task to send for review")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .background(order.can_complete ? Theme.earning : Theme.hover)
-                .foregroundStyle(order.can_complete ? Theme.canvas : Theme.faint)
+                .background(Theme.hover)
+                .foregroundStyle(Theme.faint)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
         }
-        .disabled(!order.can_complete)
+        .disabled(true)
+    }
+
+    private func pendingPhoto(for task: TaskItem, in order: WorkOrder) -> PhotoRequest? {
+        order.photo_requests.first(where: { $0.task_id == task.task_id && $0.status == "pending" })
+    }
+
+    private func photoActions(_ request: PhotoRequest) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Photo requested: \(request.prompt)")
+                .font(.caption)
+                .foregroundStyle(Theme.ink)
+            HStack(spacing: 8) {
+                PhotosPicker(selection: Binding(
+                    get: { pickerItem },
+                    set: { item in
+                        activeRequestId = request.request_id
+                        pickerItem = item
+                    }
+                ), matching: .images) {
+                    Text("Choose photo")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(Theme.hover)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                Button("Camera") {
+                    activeRequestId = request.request_id
+                    showCamera = true
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(Theme.hover)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            Button(uploading ? "Uploading…" : "Attach sample photo") {
+                Task { await uploadSample(request.request_id) }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(Color.white)
+            .foregroundStyle(Color.black)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .disabled(uploading)
+        }
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(Theme.ink)
     }
 
     private func load() async {
@@ -161,7 +226,7 @@ struct WorkOrderDetailView: View {
     private func toggle(_ task: TaskItem) async {
         guard let order, order.status == "open" else { return }
         do {
-            self.order = try await APIClient.shared.setTask(workOrderId: order.work_order_id, taskId: task.task_id, completed: !task.completed)
+            self.order = try await APIClient.shared.setTask(workOrderId: order.work_order_id, taskId: task.task_id, completed: true)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             await session.refresh()
         } catch {
@@ -180,8 +245,12 @@ struct WorkOrderDetailView: View {
     }
 
     private func uploadSample(_ requestId: String) async {
+        uploading = true
+        defer { uploading = false }
         do {
             _ = try await APIClient.shared.uploadSample(requestId: requestId)
+            errorMessage = nil
+            pickerItem = nil
             await load()
             await session.refresh()
         } catch {
@@ -190,22 +259,36 @@ struct WorkOrderDetailView: View {
     }
 
     private func uploadPicked(_ item: PhotosPickerItem?) async {
-        guard let item, let requestId = activeRequestId else { return }
+        guard let item else { return }
+        guard let requestId = activeRequestId else {
+            errorMessage = "Choose the photo request again, then pick a photo."
+            return
+        }
+        uploading = true
+        defer { uploading = false }
         if let data = try? await item.loadTransferable(type: Data.self) {
+            let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.82) ?? data
             do {
-                _ = try await APIClient.shared.uploadPhoto(requestId: requestId, imageData: data)
+                _ = try await APIClient.shared.uploadPhoto(requestId: requestId, imageData: jpeg)
+                errorMessage = nil
+                pickerItem = nil
                 await load()
                 await session.refresh()
             } catch {
                 errorMessage = error.localizedDescription
             }
+        } else {
+            errorMessage = "Could not read that photo."
         }
     }
 
     private func uploadImage(_ image: UIImage) async {
-        guard let requestId = activeRequestId, let data = image.jpegData(compressionQuality: 0.8) else { return }
+        guard let requestId = activeRequestId, let data = image.jpegData(compressionQuality: 0.82) else { return }
+        uploading = true
+        defer { uploading = false }
         do {
             _ = try await APIClient.shared.uploadPhoto(requestId: requestId, imageData: data)
+            errorMessage = nil
             await load()
             await session.refresh()
         } catch {

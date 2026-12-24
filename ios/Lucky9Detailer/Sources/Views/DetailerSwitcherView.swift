@@ -9,7 +9,7 @@ struct DetailerSwitcherView: View {
                 Text("Lucky9 Detailer")
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(Theme.ink)
-                Text("Select a detailer profile to open assigned cars.")
+                Text("Select your name to open assigned cars.")
                     .font(.subheadline)
                     .foregroundStyle(Theme.mute)
 
@@ -27,7 +27,7 @@ struct DetailerSwitcherView: View {
                                 Text(detailer.display_name)
                                     .foregroundStyle(Theme.ink)
                                     .font(.headline)
-                                Text("\(detailer.detailer_id) · \(detailer.shift) shift")
+                                Text("\(detailer.role_label ?? detailer.role ?? "Servicing") · \(detailer.detailer_id)")
                                     .font(.caption)
                                     .foregroundStyle(Theme.mute)
                                     .monospacedDigit()

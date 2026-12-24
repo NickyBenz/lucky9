@@ -84,7 +84,7 @@ def filter_cars(filters: dict[str, Any] | None = None, sort: str | None = None) 
 
 def inventory_stats(filters: dict[str, Any] | None = None) -> dict[str, Any]:
     cars = filter_cars(filters)
-    counts = {"in_use": 0, "idle": 0, "detailing": 0}
+    counts = {"in_use": 0, "idle": 0, "detailing": 0, "pending": 0}
     for car in cars:
         counts[car["status"]] = counts.get(car["status"], 0) + 1
     overdue_clean = [c["car_id"] for c in cars if c.get("clean_overdue")]
@@ -97,9 +97,10 @@ def inventory_stats(filters: dict[str, Any] | None = None) -> dict[str, Any]:
         "in_use": counts["in_use"],
         "idle": counts["idle"],
         "detailing": counts["detailing"],
+        "pending": counts["pending"],
         "currently_earning": counts["in_use"],
         "idle_available": counts["idle"],
-        "with_detailers": counts["detailing"],
+        "with_detailers": counts["detailing"] + counts["pending"],
         "overdue_cleaning": overdue_clean,
         "overdue_cleaning_count": len(overdue_clean),
         "overdue_service": overdue_service,
