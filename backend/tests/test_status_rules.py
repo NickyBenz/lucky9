@@ -181,6 +181,7 @@ def test_mcp_tool_names_present():
         "get_car",
         "get_inventory_stats",
         "list_detailers",
+        "list_drivers",
         "list_work_orders",
         "list_photo_requests",
         "get_fleet_telemetry",

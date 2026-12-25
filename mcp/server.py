@@ -111,6 +111,21 @@ def list_detailers() -> str:
     return _dump(_request("GET", "/detailers"))
 
 
+def _resolve_driver_id(driver_id: str) -> str:
+    listing = _request("GET", "/drivers")
+    needle = driver_id.strip().lower()
+    for driver in listing.get("drivers") or []:
+        if str(driver.get("driver_id") or "").lower() == needle or str(driver.get("display_name") or "").lower() == needle:
+            return driver["driver_id"]
+    return driver_id
+
+
+@mcp.tool()
+def list_drivers() -> str:
+    """Own-fleet drivers with ID, name, and the car they are assigned to. Use this before putting a car in use."""
+    return _dump(_request("GET", "/drivers"))
+
+
 @mcp.tool()
 def list_work_orders(car_id: str | None = None, detailer_id: str | None = None, status: str | None = None) -> str:
     """Servicing jobs with each task status: in maintenance, pending, or signed off."""
@@ -152,15 +167,17 @@ def update_car_status(
     detailer_id: str | None = None,
     override: bool = False,
 ) -> str:
-    """Change a car between in_use, idle, and detailing. Moving to detailing creates/assigns a work order. Moving to in_use needs a driver. A detailing car goes to idle unless override is true."""
+    """Change a car between in_use, idle, and detailing. Moving to detailing creates/assigns a work order. Moving to in_use needs a driver ID or driver name. A detailing car goes to idle unless override is true."""
     resolved = _resolve_car_id(car_id)
+    chosen_driver = _resolve_driver_id(driver_id) if driver_id else None
+    chosen_detailer = _resolve_detailer_id(detailer_id) if detailer_id else None
     before = _request("GET", f"/cars/{resolved}")
     before_status = ((before.get("car") or {}).get("status")) if before.get("ok") is not False else None
     plate = ((before.get("car") or {}).get("plate")) if before.get("ok") is not False else None
     result = _request(
         "POST",
         f"/cars/{resolved}/update-status",
-        json={"status": status, "driver_id": driver_id, "detailer_id": detailer_id, "override": override},
+        json={"status": status, "driver_id": chosen_driver, "detailer_id": chosen_detailer, "override": override},
     )
     if result.get("ok") is False:
         result["action_pill"] = f"Could not update {resolved}: {result.get('error')}"
@@ -542,14 +559,22 @@ def complete_work_order(work_order_id: str) -> str:
         return _dump(result)
     wo = result.get("work_order") or {}
     car = result.get("car") or {}
+    to_status = car.get("status") or ("pending" if not (wo.get("tasks") or []) else "idle")
+    label = {
+        "detailing": "In maintenance (detailing)",
+        "pending": "Pending review",
+        "idle": "Idle — available to earn",
+        "in_use": "Currently being used",
+    }.get(to_status, to_status)
+    car_id = wo.get("car_id") or car.get("car_id")
     result.update(
         {
             "success": True,
             "work_order_id": work_order_id,
-            "car_id": wo.get("car_id") or car.get("car_id"),
+            "car_id": car_id,
             "plate": car.get("plate") or wo.get("plate"),
-            "to_status": "idle",
-            "action_pill": f"Completed {work_order_id}; {wo.get('car_id')} → Idle — available to earn",
+            "to_status": to_status,
+            "action_pill": f"Updated {car_id} → {label}",
         }
     )
     return _dump(result)

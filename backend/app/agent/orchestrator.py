@@ -132,6 +132,7 @@ STEP_LABELS = {
     "get_car": "Checking the car",
     "get_inventory_stats": "Checking fleet counts",
     "list_detailers": "Checking detailers",
+    "list_drivers": "Checking drivers",
     "list_work_orders": "Checking work orders",
     "list_photo_requests": "Checking photo evidence",
     "get_fleet_telemetry": "Checking live locations",
@@ -218,6 +219,7 @@ def _windows_from_payload(name: str, payload: dict[str, Any]) -> list[dict[str, 
 def _run_tool_loop(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
     client = _client()
     working = list(messages)
+    grounding_retry = False
     for _ in range(MAX_TOOL_ROUNDS):
         try:
             response = client.chat.completions.create(
@@ -237,6 +239,16 @@ def _run_tool_loop(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
         msg = choice.message
         tool_calls = msg.tool_calls or []
         if not tool_calls:
+            used_tools = any(item.get("role") == "tool" for item in working)
+            if not used_tools and not grounding_retry:
+                grounding_retry = True
+                working.append(
+                    {
+                        "role": "system",
+                        "content": "This is a new turn. Call the live data tools before answering. Do not rely on earlier turns or memory.",
+                    }
+                )
+                continue
             working.append({"role": "assistant", "content": msg.content or ""})
             yield {"type": "_loop_done", "working": working}
             return
