@@ -175,10 +175,10 @@ def _windows_from_payload(name: str, payload: dict[str, Any]) -> list[dict[str, 
 
     car = payload.get("car")
     if isinstance(car, dict) and car.get("car_id"):
-        add("car", car["car_id"], f"{car['car_id']} · {car.get('plate') or ''}".strip(" ·"), "/", car)
+        add("car", car["car_id"], f"{car['car_id']} · {car.get('plate') or ''}".strip(" ·"), f"/?car={car['car_id']}", car)
     for item in payload.get("cars") or []:
         if isinstance(item, dict) and item.get("car_id") and not item.get("rented"):
-            add("car", item["car_id"], f"{item['car_id']} · {item.get('plate') or ''}".strip(" ·"), "/", item)
+            add("car", item["car_id"], f"{item['car_id']} · {item.get('plate') or ''}".strip(" ·"), f"/?car={item['car_id']}", item)
             if len([w for w in windows if w["kind"] == "car"]) >= 4:
                 break
     work_order = payload.get("work_order")
@@ -192,10 +192,10 @@ def _windows_from_payload(name: str, payload: dict[str, Any]) -> list[dict[str, 
         )
     rental = payload.get("rental")
     if isinstance(rental, dict) and rental.get("rental_id"):
-        add("rental", rental["rental_id"], f"{rental['rental_id']} · {rental.get('plate') or ''}".strip(" ·"), "/", rental)
+        add("rental", rental["rental_id"], f"{rental['rental_id']} · {rental.get('plate') or ''}".strip(" ·"), f"/?rental={rental['rental_id']}", rental)
     for item in payload.get("rentals") or []:
         if isinstance(item, dict) and item.get("rental_id"):
-            add("rental", item["rental_id"], f"{item['rental_id']} · {item.get('plate') or ''}".strip(" ·"), "/", item)
+            add("rental", item["rental_id"], f"{item['rental_id']} · {item.get('plate') or ''}".strip(" ·"), f"/?rental={item['rental_id']}", item)
             if len([w for w in windows if w["kind"] == "rental"]) >= 4:
                 break
     photos = _photo_requests_from_payload(payload)

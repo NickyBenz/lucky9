@@ -34,7 +34,6 @@ interface AgentState {
   busy: boolean;
   chatError: string | null;
   lastFailed: string | null;
-  windows: AgentWindow[];
   setInput: (value: string) => void;
   send: (text: string) => Promise<void>;
   resetConversation: () => void;
@@ -53,18 +52,6 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const [chatError, setChatError] = useState<string | null>(null);
   const [lastFailed, setLastFailed] = useState<string | null>(null);
   const [page, setPage] = useState("inventory");
-
-  const windows = useMemo(() => {
-    const all: AgentWindow[] = [];
-    for (const msg of messages) {
-      for (const win of msg.windows || []) {
-        const idx = all.findIndex((item) => item.kind === win.kind && item.id === win.id);
-        if (idx >= 0) all[idx] = win;
-        else all.push(win);
-      }
-    }
-    return all;
-  }, [messages]);
 
   useEffect(() => {
     const es = new EventSource("/api/v1/events");
@@ -186,14 +173,13 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       busy,
       chatError,
       lastFailed,
-      windows,
       setInput,
       send,
       resetConversation,
       page,
       setPage,
     }),
-    [messages, input, busy, chatError, lastFailed, windows, send, resetConversation, page],
+    [messages, input, busy, chatError, lastFailed, send, resetConversation, page],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

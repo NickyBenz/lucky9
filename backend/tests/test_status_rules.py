@@ -89,6 +89,27 @@ def test_pending_review_photo_reject_and_sign_off(client):
     assert car["status"] == "idle"
 
 
+def test_task_can_be_unchecked(client):
+    tick = client.patch("/api/v1/work-orders/WO-010/tasks/T1", json={"completed": True})
+    assert tick.status_code == 200
+    untick = client.patch("/api/v1/work-orders/WO-010/tasks/T1", json={"completed": False})
+    assert untick.status_code == 200
+    task = next(item for item in untick.get_json()["work_order"]["tasks"] if item["task_id"] == "T1")
+    assert task["completed"] is False
+    assert task["status"] == "in_maintenance"
+    car = client.get("/api/v1/cars/L9-010").get_json()["car"]
+    assert car["status"] == "detailing"
+
+    client.patch("/api/v1/work-orders/WO-010/tasks/T1", json={"completed": True})
+    client.patch("/api/v1/work-orders/WO-010/tasks/T2", json={"completed": True})
+    car = client.get("/api/v1/cars/L9-010").get_json()["car"]
+    assert car["status"] == "pending"
+    reopen = client.patch("/api/v1/work-orders/WO-010/tasks/T2", json={"completed": False})
+    assert reopen.status_code == 200
+    car = client.get("/api/v1/cars/L9-010").get_json()["car"]
+    assert car["status"] == "detailing"
+
+
 def test_add_and_remove_task(client):
     added = client.post("/api/v1/work-orders/WO-010/tasks", json={"title": "Vacuum the boot"})
     assert added.status_code == 200

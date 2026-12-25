@@ -67,7 +67,7 @@ def _all_done(wo: dict[str, Any]) -> bool:
 
 def set_task(work_order_id: str, task_id: str, completed: bool) -> dict[str, Any]:
     wo = _open_order(work_order_id)
-    if _car_status(wo) == "pending":
+    if completed and _car_status(wo) == "pending":
         raise APIError("This car is pending review and cannot be edited")
     task = _task(wo, task_id)
     if completed:
@@ -79,8 +79,10 @@ def set_task(work_order_id: str, task_id: str, completed: bool) -> dict[str, Any
         task["completed"] = False
         task["completed_at"] = None
     work_orders.save(wo)
-    if _all_done(wo):
+    if completed and _all_done(wo):
         mark_pending_review(wo["car_id"])
+    elif not completed and _car_status(wo) == "pending":
+        mark_detailing_after_reject(wo["car_id"], "Task unchecked")
     return _publish(wo)
 
 

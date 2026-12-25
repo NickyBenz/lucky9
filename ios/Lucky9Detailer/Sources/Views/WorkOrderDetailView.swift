@@ -76,10 +76,6 @@ struct WorkOrderDetailView: View {
         .luckyCard()
     }
 
-    private var lockedForReview: Bool {
-        order?.car_status == "pending"
-    }
-
     private func checklist(_ order: WorkOrder) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("TASK CHECKLIST")
@@ -110,7 +106,7 @@ struct WorkOrderDetailView: View {
                                 Spacer()
                             }
                         }
-                        .disabled(order.status != "open" || lockedForReview || task.status == "done" || task.completed)
+                        .disabled(order.status != "open")
                         if let request = pendingPhoto(for: task, in: order) {
                             photoActions(request)
                         }
@@ -329,8 +325,9 @@ struct WorkOrderDetailView: View {
 
     private func toggle(_ task: TaskItem) async {
         guard let order, order.status == "open" else { return }
+        let done = task.status == "done" || task.completed
         do {
-            self.order = try await APIClient.shared.setTask(workOrderId: order.work_order_id, taskId: task.task_id, completed: true)
+            self.order = try await APIClient.shared.setTask(workOrderId: order.work_order_id, taskId: task.task_id, completed: !done)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             await session.refresh()
         } catch {

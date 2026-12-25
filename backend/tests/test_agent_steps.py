@@ -12,7 +12,7 @@ def test_windows_from_car_and_rental_payloads():
         {"car": {"car_id": "L9-009", "plate": "LX 1109", "make": "Nissan", "model": "Sentra"}},
     )
     assert car_windows[0]["kind"] == "car"
-    assert car_windows[0]["href"] == "/"
+    assert car_windows[0]["href"] == "/?car=L9-009"
 
     rental_windows = _windows_from_payload(
         "get_rental",

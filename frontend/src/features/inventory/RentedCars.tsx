@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { Rental } from "../../api/types";
 import { Modal, ModalActions } from "../../components/Modal";
@@ -6,9 +6,21 @@ import { formatDateTime, hkd } from "../../lib/format";
 import { useFleet } from "../../store/FleetContext";
 import { RentalDrawer } from "./RentalDrawer";
 
-export function RentedCars({ onAsk }: { onAsk: (prompt: string) => void }) {
+export function RentedCars({
+  onAsk,
+  openRentalId,
+  onRentalClose,
+}: {
+  onAsk: (prompt: string) => void;
+  openRentalId?: string | null;
+  onRentalClose?: () => void;
+}) {
   const { rentals, refresh, showToast } = useFleet();
   const [selected, setSelected] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (openRentalId) setSelected(openRentalId);
+  }, [openRentalId]);
   const [createOpen, setCreateOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -80,7 +92,14 @@ export function RentedCars({ onAsk }: { onAsk: (prompt: string) => void }) {
           </table>
         </div>
       </div>
-      <RentalDrawer rentalId={selected} onClose={() => setSelected(null)} onAsk={onAsk} />
+      <RentalDrawer
+        rentalId={selected}
+        onClose={() => {
+          setSelected(null);
+          onRentalClose?.();
+        }}
+        onAsk={onAsk}
+      />
       <Modal open={createOpen} title="Start rental" onClose={() => setCreateOpen(false)}>
         {error && <div className="mb-2 text-xs text-mute">{error}</div>}
         {(

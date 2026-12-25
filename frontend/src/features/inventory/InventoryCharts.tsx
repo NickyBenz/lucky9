@@ -15,6 +15,8 @@ export function InventoryCharts() {
   const photosNone = Math.max(openOrders.length - photosWaiting - photosUploaded, 0);
   const attentionCars = allCars.filter((car) => car.needs_attention || car.status === "pending");
   const earningShare = stats?.total ? Math.round(((stats.currently_earning || 0) / stats.total) * 100) : 0;
+  const cleanOverdue = stats?.overdue_cleaning_count ?? 0;
+  const serviceOverdue = stats?.overdue_service_count ?? 0;
 
   const statusData = useMemo(
     () => [
@@ -28,7 +30,7 @@ export function InventoryCharts() {
 
   const maintenanceData = useMemo(
     () => [
-      { name: "Clean overdue", value: stats?.overdue_cleaning_count ?? 0 },
+      { name: "Cleaning overdue", value: stats?.overdue_cleaning_count ?? 0 },
       { name: "Service overdue", value: stats?.overdue_service_count ?? 0 },
       { name: "Service due soon", value: stats?.service_due_soon?.length ?? 0 },
     ],
@@ -37,22 +39,35 @@ export function InventoryCharts() {
 
   return (
     <div className="space-y-3 px-4 pb-4">
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {[
-          ["Fleet", stats?.total ?? "—"],
-          ["Currently earning", stats?.currently_earning ?? "—"],
-          ["Idle — available to earn", stats?.idle_available ?? "—"],
-          ["Servicing", servicing],
-          ["Pending review", pending],
-          ["Rented and running", rentedRunning],
-          ["Clean overdue", stats?.overdue_cleaning_count ?? "—"],
-          ["Service overdue", stats?.overdue_service_count ?? "—"],
-        ].map(([label, value]) => (
-          <div key={String(label)} className="rounded-[8px] bg-surface p-3 hairline">
-            <div className="text-[11px] uppercase tracking-wide text-faint">{label}</div>
-            <div className="tabular mt-1 text-xl font-semibold text-white">{value}</div>
+      <div className="rounded-[8px] bg-surface p-3 hairline">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <div className="text-[11px] text-faint">Own fleet</div>
+            <div className="tabular mt-0.5 text-2xl font-semibold text-white">{stats?.total ?? "—"}</div>
           </div>
-        ))}
+          <div className="text-xs text-mute">{rentedRunning} rented {rentedRunning === 1 ? "car" : "cars"} running</div>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
+          {[
+            ["Earning", stats?.currently_earning ?? "—"],
+            ["Idle", stats?.idle_available ?? "—"],
+            ["Servicing", servicing],
+            ["Pending review", pending],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="rounded-md bg-canvas px-2.5 py-2 hairline">
+              <div className="text-[11px] text-faint">{label}</div>
+              <div className="tabular mt-0.5 text-lg font-semibold text-white">{value}</div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2 text-xs">
+          <div className={`rounded-md px-2.5 py-1.5 hairline ${cleanOverdue ? "bg-white/[0.06] text-white" : "text-mute"}`}>
+            Cleaning overdue <span className="tabular font-medium">{cleanOverdue}</span>
+          </div>
+          <div className={`rounded-md px-2.5 py-1.5 hairline ${serviceOverdue ? "bg-white/[0.06] text-white" : "text-mute"}`}>
+            Service overdue <span className="tabular font-medium">{serviceOverdue}</span>
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
@@ -100,9 +115,9 @@ export function InventoryCharts() {
                     {car.status === "pending"
                       ? "Pending review"
                       : car.clean_overdue && car.service_overdue
-                        ? "Clean and service overdue"
+                        ? "Cleaning and service overdue"
                         : car.clean_overdue
-                          ? "Clean overdue"
+                          ? "Cleaning overdue"
                           : "Service overdue"}
                   </span>
                 </li>

@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useEffect, useMemo } from "react";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 import type { Car } from "../../api/types";
 import { StatusBadge } from "../../components/StatusBadge";
 import { formatDate, km } from "../../lib/format";
@@ -37,6 +37,13 @@ export function InventoryPage({ onAsk }: { onAsk?: (prompt: string) => void }) {
     detailers,
     drivers,
   } = useFleet();
+
+  const [params, setParams] = useSearchParams();
+
+  useEffect(() => {
+    const carId = params.get("car");
+    if (carId) setSelectedCarId(carId);
+  }, [params, setSelectedCarId]);
 
   const grouped = useMemo(() => {
     if (!groupBy) return { "": cars };
@@ -135,7 +142,7 @@ export function InventoryPage({ onAsk }: { onAsk?: (prompt: string) => void }) {
         </select>
         <label className="flex items-center gap-1 text-xs text-mute">
           <input type="checkbox" checked={filters.clean_overdue === "true"} onChange={(e) => setFilters({ ...filters, clean_overdue: e.target.checked ? "true" : undefined })} />
-          Clean overdue
+          Cleaning overdue
         </label>
         <label className="flex items-center gap-1 text-xs text-mute">
           <input type="checkbox" checked={filters.service_overdue === "true"} onChange={(e) => setFilters({ ...filters, service_overdue: e.target.checked ? "true" : undefined })} />
@@ -223,8 +230,29 @@ export function InventoryPage({ onAsk }: { onAsk?: (prompt: string) => void }) {
         ))}
         </div>
       </div>
-      <CarDrawer carId={selectedCarId} onClose={() => setSelectedCarId(null)} onAsk={ask} />
-      <RentedCars onAsk={ask} />
+      <CarDrawer
+        carId={selectedCarId}
+        onClose={() => {
+          setSelectedCarId(null);
+          if (params.get("car")) {
+            const next = new URLSearchParams(params);
+            next.delete("car");
+            setParams(next, { replace: true });
+          }
+        }}
+        onAsk={ask}
+      />
+      <RentedCars
+        onAsk={ask}
+        openRentalId={params.get("rental")}
+        onRentalClose={() => {
+          if (params.get("rental")) {
+            const next = new URLSearchParams(params);
+            next.delete("rental");
+            setParams(next, { replace: true });
+          }
+        }}
+      />
     </div>
   );
 }

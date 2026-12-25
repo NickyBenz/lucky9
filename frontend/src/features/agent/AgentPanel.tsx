@@ -45,7 +45,7 @@ export function AgentConversation({
   onClose?: () => void;
 }) {
   const { allCars, stats, rentals, workOrders } = useFleet();
-  const { messages, input, setInput, busy, chatError, lastFailed, send, resetConversation, page, windows } = useAgent();
+  const { messages, input, setInput, busy, chatError, lastFailed, send, resetConversation, page } = useAgent();
   const [lightbox, setLightbox] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -94,13 +94,6 @@ export function AgentConversation({
           )}
         </div>
       </header>
-
-      {windows.length > 0 && (
-        <div className="max-h-48 shrink-0 overflow-y-auto border-b border-white/10">
-          <div className="px-3.5 pt-2 text-[10.5px] font-medium uppercase tracking-wider text-faint">Open records</div>
-          <AgentWindows windows={windows} onOpenPhoto={setLightbox} />
-        </div>
-      )}
 
       <div ref={scroller} className="flex-1 overflow-y-auto px-3.5 py-4">
         {messages.length === 0 ? (
@@ -254,7 +247,9 @@ function MessageBlock({
               ) : (
                 <AlertCircle size={11} className="text-mute" />
               )}
-              <span className={step.status === "working" ? "text-white" : ""}>{step.status === "working" ? "working" : step.status}</span>
+              {step.status !== "done" && (
+                <span className={step.status === "working" ? "text-white" : ""}>{step.status === "working" ? "working" : step.status}</span>
+              )}
               <span>{step.text}</span>
             </div>
           ))}
@@ -301,6 +296,15 @@ function MessageBlock({
           </div>
         ) : null}
       </div>
+      {msg.windows && msg.windows.length > 0 && (
+        <div className="pl-6">
+          <AgentWindows
+            windows={msg.windows.filter(
+              (win) => win.kind !== "photo" || !(msg.photos || []).some((photo) => photo.request_id === win.id),
+            )}
+          />
+        </div>
+      )}
     </div>
   );
 }
