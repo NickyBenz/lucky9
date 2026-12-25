@@ -79,12 +79,21 @@ struct WorkOrderCard: View {
             Text("\(order.make ?? "") \(order.model ?? "") · \(order.reason)")
                 .font(.caption)
                 .foregroundStyle(Theme.mute)
-            ProgressView(value: Double(order.tasks_completed), total: Double(max(order.tasks_total, 1)))
-                .tint(order.status == "complete" ? Theme.earning : Theme.detailing)
-            Text(order.progress_label)
-                .font(.caption2)
-                .monospacedDigit()
-                .foregroundStyle(Theme.faint)
+            if order.tasks_total == 0 {
+                Text("No tasks")
+                    .font(.caption)
+                    .foregroundStyle(Theme.ink)
+                Text(order.status == "complete" ? "Signed off" : order.car_status == "pending" ? "Waiting for admin review" : "Ready to send back")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.faint)
+            } else {
+                ProgressView(value: Double(order.tasks_completed), total: Double(order.tasks_total))
+                    .tint(order.status == "complete" ? Theme.earning : Theme.detailing)
+                Text(order.progress_label)
+                    .font(.caption2)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.faint)
+            }
         }
         .padding(.vertical, 6)
     }

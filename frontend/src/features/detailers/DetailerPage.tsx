@@ -125,6 +125,7 @@ export function DetailerPage() {
                 </div>
                 {order.reject_note && <div className="mt-2 text-[11px] text-mute">Last reject note: {order.reject_note}</div>}
                 <ul className="mt-3 space-y-2">
+                  {order.tasks.length === 0 && <li className="text-xs text-mute">No tasks on this car.</li>}
                   {order.tasks.map((task: Task) => {
                     const photos = taskPhotos(order, task.task_id);
                     const photoRequested = photos.some((photo) => photo.status === "pending");
@@ -146,17 +147,13 @@ export function DetailerPage() {
                                 {photoRequested ? "Photo requested" : "Request photo"}
                               </button>
                             )}
-                            {!pending && (
-                              <button
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/12 text-mute hover:bg-white/[0.04] hover:text-white"
-                                aria-label={`Remove ${task.title}`}
-                                onClick={() => run(() => api.removeTask(order.work_order_id, task.task_id), `Removed ${task.title}`)}
-                              >
-                                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                                  <path d="M4 4l8 8M12 4l-8 8" />
-                                </svg>
-                              </button>
-                            )}
+                            <button
+                              className="rounded-md border border-white/12 px-2 py-1 text-[11px] text-white hover:bg-white/[0.04]"
+                              aria-label={`Remove ${task.title}`}
+                              onClick={() => run(() => api.removeTask(order.work_order_id, task.task_id), `Removed ${task.title}`)}
+                            >
+                              Remove
+                            </button>
                           </div>
                         </div>
                         {uploadedPhotos.map((photo) => (

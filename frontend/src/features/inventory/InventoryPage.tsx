@@ -45,11 +45,9 @@ export function InventoryPage({ onAsk }: { onAsk?: (prompt: string) => void }) {
       const key =
         groupBy === "status"
           ? car.status_label
-          : groupBy === "make"
-            ? car.make
-            : groupBy === "detailer"
-              ? car.detailer_name || "Unassigned"
-              : String((car as never)[groupBy] ?? "Other");
+          : groupBy === "detailer"
+            ? car.detailer_name || "Unassigned"
+            : String((car as never)[groupBy] ?? "Other");
       map[key] = map[key] || [];
       map[key].push(car);
     }
@@ -152,7 +150,6 @@ export function InventoryPage({ onAsk }: { onAsk?: (prompt: string) => void }) {
         <select className="rounded-md border border-white/10 bg-surface px-2 py-1 text-xs" value={groupBy} onChange={(e) => setGroupBy(e.target.value)}>
           <option value="">No grouping</option>
           <option value="status">Group by status</option>
-          <option value="make">Group by make</option>
           <option value="detailer">Group by detailer</option>
         </select>
       </div>

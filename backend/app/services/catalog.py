@@ -110,12 +110,13 @@ def work_order_progress(wo: dict[str, Any]) -> dict[str, Any]:
     out["tasks_completed"] = done
     out["tasks_pending"] = pending_tasks
     out["tasks_total"] = len(tasks)
-    out["progress_label"] = f"{done}/{len(tasks)}"
+    out["progress_label"] = "No tasks" if not tasks else f"{done}/{len(tasks)}"
     out["pending_photo_count"] = len(pending_photos)
     out["uploaded_photo_count"] = len(uploaded_photos)
     out["photo_requests"] = photos
-    out["can_complete"] = False
     car = cars.get(wo["car_id"])
+    car_status = car["status"] if car else None
+    out["can_complete"] = wo.get("status") == "open" and car_status == "detailing" and not tasks
     detailer = detailers.get(wo["detailer_id"]) if wo.get("detailer_id") else None
     out["plate"] = car["plate"] if car else None
     out["make"] = car["make"] if car else None

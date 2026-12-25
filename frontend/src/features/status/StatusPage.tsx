@@ -35,6 +35,17 @@ export function StatusPage() {
     [cars],
   );
 
+  const placeData = useMemo(() => {
+    const onRoad = cars.filter((car) => car.status === "in_use").length + runningRentals.length;
+    const workshop = cars.filter((car) => car.status === "detailing" || car.status === "pending").length;
+    const depot = cars.filter((car) => car.status === "idle").length;
+    return [
+      { name: "On the road", value: onRoad, fill: "#FFFFFF" },
+      { name: "Depot", value: depot, fill: "#A3A3A3" },
+      { name: "Workshop", value: workshop, fill: "#525252" },
+    ];
+  }, [cars, runningRentals.length]);
+
   const openCar = async (car: Car) => {
     setSelected(car);
     const res = await api.car(car.car_id);
@@ -62,17 +73,11 @@ export function StatusPage() {
         ))}
       </div>
       <div className="mb-3">
-        <ChartCard title="Fleet right now">
+        <ChartCard title="Where cars are now">
           <DonutChart
             center={String(cars.length + runningRentals.length)}
             caption="On fleet"
-            data={[
-              { name: "Own cars in use", value: columns.in_use.length, fill: "#FFFFFF" },
-              { name: "Idle", value: columns.idle.length, fill: "#A3A3A3" },
-              { name: "Servicing", value: columns.detailing.length, fill: "#525252" },
-              { name: "Pending", value: columns.pending.length, fill: "#D4D4D4" },
-              { name: "Rented", value: runningRentals.length, fill: "#737373" },
-            ]}
+            data={placeData}
           />
         </ChartCard>
       </div>

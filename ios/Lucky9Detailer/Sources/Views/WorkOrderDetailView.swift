@@ -11,6 +11,10 @@ struct WorkOrderDetailView: View {
     @State private var showCamera = false
     @State private var activeRequestId: String?
     @State private var uploading = false
+    @State private var draftImage: UIImage?
+    @State private var draftRequestId: String?
+    @State private var draftUsesSample = false
+    @State private var changingRequestId: String?
 
     var body: some View {
         ScrollView {
@@ -24,7 +28,9 @@ struct WorkOrderDetailView: View {
                     }
                     header(order)
                     checklist(order)
-                    photos(order)
+                    if showsPhotoEvidence(order) {
+                        photos(order)
+                    }
                     completeButton(order)
                 } else if let errorMessage {
                     OfflineBanner(message: errorMessage)
@@ -41,11 +47,11 @@ struct WorkOrderDetailView: View {
             Task { await load() }
         }
         .onChange(of: pickerItem) { _, item in
-            Task { await uploadPicked(item) }
+            Task { await stagePicked(item) }
         }
         .sheet(isPresented: $showCamera) {
             CameraPicker { image in
-                Task { await uploadImage(image) }
+                stageImage(image, sample: false)
             }
         }
     }
@@ -54,7 +60,7 @@ struct WorkOrderDetailView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("\(order.make ?? "") \(order.model ?? "")")
                 .font(.title3.weight(.semibold))
-            Text("\(order.car_id) · \(order.plate ?? "") · \(order.year ?? 0) · \(order.colour ?? "")")
+            Text("\(order.plate ?? "") · \(order.year ?? 0) · \(order.colour ?? "")")
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(Theme.mute)
@@ -79,36 +85,56 @@ struct WorkOrderDetailView: View {
             Text("TASK CHECKLIST")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.faint)
-            ForEach(order.tasks) { task in
-                VStack(alignment: .leading, spacing: 8) {
-                    Button {
-                        Task { await toggle(task) }
-                    } label: {
-                        HStack {
-                            Image(systemName: task.status == "done" || task.completed ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(task.status == "done" || task.completed ? Theme.earning : Theme.mute)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(task.title)
-                                    .foregroundStyle(Theme.ink)
-                                Text(task.status_label ?? task.status ?? "In maintenance")
-                                    .font(.caption2)
-                                    .foregroundStyle(Theme.faint)
+            if order.tasks.isEmpty {
+                Text("No tasks")
+                    .foregroundStyle(Theme.ink)
+                Text(emptyTaskMessage(order))
+                    .font(.caption)
+                    .foregroundStyle(Theme.mute)
+            } else {
+                ForEach(order.tasks) { task in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button {
+                            Task { await toggle(task) }
+                        } label: {
+                            HStack {
+                                Image(systemName: task.status == "done" || task.completed ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(task.status == "done" || task.completed ? Theme.earning : Theme.mute)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(task.title)
+                                        .foregroundStyle(Theme.ink)
+                                    Text(task.status_label ?? task.status ?? "In maintenance")
+                                        .font(.caption2)
+                                        .foregroundStyle(Theme.faint)
+                                }
+                                Spacer()
                             }
-                            Spacer()
+                        }
+                        .disabled(order.status != "open" || lockedForReview || task.status == "done" || task.completed)
+                        if let request = pendingPhoto(for: task, in: order) {
+                            photoActions(request)
                         }
                     }
-                    .disabled(order.status != "open" || lockedForReview || task.status == "done" || task.completed)
-                    if let request = pendingPhoto(for: task, in: order) {
-                        photoActions(request)
-                    }
                 }
+                Text(order.progress_label)
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.mute)
             }
-            Text(order.progress_label)
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(Theme.mute)
         }
         .luckyCard()
+    }
+
+    private func showsPhotoEvidence(_ order: WorkOrder) -> Bool {
+        !evidenceRequests(order).isEmpty
+    }
+
+    private func evidenceRequests(_ order: WorkOrder) -> [PhotoRequest] {
+        order.photo_requests.filter { request in
+            if request.status == "uploaded" { return true }
+            guard let taskId = request.task_id else { return true }
+            return !order.tasks.contains(where: { $0.task_id == taskId })
+        }
     }
 
     private func photos(_ order: WorkOrder) -> some View {
@@ -116,18 +142,15 @@ struct WorkOrderDetailView: View {
             Text("PHOTO EVIDENCE")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.faint)
-            if order.photo_requests.isEmpty {
-                Text("No photo requests for this work order.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.mute)
-            }
-            ForEach(order.photo_requests) { request in
+            ForEach(evidenceRequests(order)) { request in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(request.prompt).foregroundStyle(Theme.ink)
-                    if let taskId = request.task_id, let task = order.tasks.first(where: { $0.task_id == taskId }) {
+                    if let taskId = request.task_id,
+                       let task = order.tasks.first(where: { $0.task_id == taskId }) {
                         Text(task.title)
                             .font(.caption)
                             .foregroundStyle(Theme.mute)
+                    } else {
+                        Text(request.prompt).foregroundStyle(Theme.ink)
                     }
                     Text(request.requested_by == "simulated_random" ? "Requested at random" : "Requested by admin")
                         .font(.caption)
@@ -144,6 +167,22 @@ struct WorkOrderDetailView: View {
                             .font(.caption2)
                             .monospacedDigit()
                             .foregroundStyle(Theme.faint)
+                        if canReplacePhoto(request, in: order) {
+                            if changingRequestId == request.request_id {
+                                photoActions(request, replacing: true)
+                            } else {
+                                Button("Change photo") {
+                                    activeRequestId = request.request_id
+                                    changingRequestId = request.request_id
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Color.white)
+                                .foregroundStyle(Color.black)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .font(.caption.weight(.semibold))
+                            }
+                        }
                     } else if order.status == "open" {
                         photoActions(request)
                     }
@@ -154,61 +193,126 @@ struct WorkOrderDetailView: View {
         .luckyCard()
     }
 
+    private func emptyTaskMessage(_ order: WorkOrder) -> String {
+        if order.car_status == "pending" {
+            return "This car is waiting for admin review."
+        }
+        if order.status == "complete" {
+            return "This car has been signed off."
+        }
+        return "This car is ready to send back."
+    }
+
     private func completeButton(_ order: WorkOrder) -> some View {
-        Button {
+        let readyToSendBack = order.can_complete || (order.tasks.isEmpty && order.car_status == "detailing" && order.status == "open")
+        return Button {
             Task { await complete() }
         } label: {
-            Text(order.car_status == "pending" ? "Waiting for admin review" : order.status == "complete" ? "Signed off" : "Tick every task to send for review")
+            Text(
+                readyToSendBack
+                    ? "Send back"
+                    : order.car_status == "pending"
+                        ? "Waiting for admin review"
+                        : order.status == "complete"
+                            ? "Signed off"
+                            : "Tick every task to send for review"
+            )
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .background(Theme.hover)
-                .foregroundStyle(Theme.faint)
+                .background(readyToSendBack ? Color.white : Theme.hover)
+                .foregroundStyle(readyToSendBack ? Color.black : Theme.faint)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
         }
-        .disabled(true)
+        .disabled(!readyToSendBack)
     }
 
     private func pendingPhoto(for task: TaskItem, in order: WorkOrder) -> PhotoRequest? {
         order.photo_requests.first(where: { $0.task_id == task.task_id && $0.status == "pending" })
     }
 
-    private func photoActions(_ request: PhotoRequest) -> some View {
+    private func canReplacePhoto(_ request: PhotoRequest, in order: WorkOrder) -> Bool {
+        request.status == "uploaded" && order.status == "open" && !(order.reject_note ?? "").isEmpty
+    }
+
+    private func photoActions(_ request: PhotoRequest, replacing: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Photo requested: \(request.prompt)")
+            Text(replacing ? "Choose a new photo" : "Photo requested")
                 .font(.caption)
                 .foregroundStyle(Theme.ink)
-            HStack(spacing: 8) {
-                PhotosPicker(selection: Binding(
-                    get: { pickerItem },
-                    set: { item in
-                        activeRequestId = request.request_id
-                        pickerItem = item
-                    }
-                ), matching: .images) {
-                    Text("Choose photo")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(Theme.hover)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+            if !replacing, let url = APIClient.shared.imageURL(request.previous_image_ref) {
+                Text("Previous photo")
+                    .font(.caption2)
+                    .foregroundStyle(Theme.faint)
+                AsyncImage(url: url) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Theme.hover
                 }
-                Button("Camera") {
-                    activeRequestId = request.request_id
-                    showCamera = true
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(Theme.hover)
+                .frame(height: 120)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
-            Button(uploading ? "Uploading…" : "Attach sample photo") {
-                Task { await uploadSample(request.request_id) }
+            if draftRequestId == request.request_id, let draftImage {
+                Image(uiImage: draftImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 160)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                HStack(spacing: 8) {
+                    Button("Delete") {
+                        clearDraft()
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Theme.hover)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .disabled(uploading)
+                    Button(uploading ? "Sending…" : "Confirm") {
+                        Task { await confirmDraft() }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color.white)
+                    .foregroundStyle(Color.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .disabled(uploading)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    PhotosPicker(selection: Binding(
+                        get: { pickerItem },
+                        set: { item in
+                            activeRequestId = request.request_id
+                            pickerItem = item
+                        }
+                    ), matching: .images) {
+                        Text("Choose photo")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(Theme.hover)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    Button("Camera") {
+                        activeRequestId = request.request_id
+                        showCamera = true
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Theme.hover)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                Button("Attach sample photo") {
+                    activeRequestId = request.request_id
+                    Task { await stageSample(request) }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(Color.white)
+                .foregroundStyle(Color.black)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .disabled(uploading)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(Color.white)
-            .foregroundStyle(Color.black)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .disabled(uploading)
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(Theme.ink)
@@ -244,56 +348,71 @@ struct WorkOrderDetailView: View {
         }
     }
 
-    private func uploadSample(_ requestId: String) async {
-        uploading = true
-        defer { uploading = false }
-        do {
-            _ = try await APIClient.shared.uploadSample(requestId: requestId)
-            errorMessage = nil
-            pickerItem = nil
-            await load()
-            await session.refresh()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func uploadPicked(_ item: PhotosPickerItem?) async {
+    private func stagePicked(_ item: PhotosPickerItem?) async {
         guard let item else { return }
-        guard let requestId = activeRequestId else {
+        guard activeRequestId != nil else {
             errorMessage = "Choose the photo request again, then pick a photo."
             return
         }
-        uploading = true
-        defer { uploading = false }
-        if let data = try? await item.loadTransferable(type: Data.self) {
-            let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.82) ?? data
-            do {
-                _ = try await APIClient.shared.uploadPhoto(requestId: requestId, imageData: jpeg)
-                errorMessage = nil
-                pickerItem = nil
-                await load()
-                await session.refresh()
-            } catch {
-                errorMessage = error.localizedDescription
-            }
+        if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+            stageImage(image, sample: false)
+            errorMessage = nil
         } else {
             errorMessage = "Could not read that photo."
         }
+        pickerItem = nil
     }
 
-    private func uploadImage(_ image: UIImage) async {
-        guard let requestId = activeRequestId, let data = image.jpegData(compressionQuality: 0.82) else { return }
+    private func stageImage(_ image: UIImage, sample: Bool) {
+        guard let requestId = activeRequestId else { return }
+        draftImage = image
+        draftRequestId = requestId
+        draftUsesSample = sample
+    }
+
+    private func stageSample(_ request: PhotoRequest) async {
+        activeRequestId = request.request_id
+        if let url = APIClient.shared.imageURL(request.sample_image),
+           let (data, _) = try? await URLSession.shared.data(from: url),
+           let image = UIImage(data: data) {
+            stageImage(image, sample: true)
+            return
+        }
+        stageImage(samplePreviewImage(), sample: true)
+    }
+
+    private func clearDraft() {
+        draftImage = nil
+        draftRequestId = nil
+        draftUsesSample = false
+        pickerItem = nil
+    }
+
+    private func confirmDraft() async {
+        guard let requestId = draftRequestId else { return }
         uploading = true
         defer { uploading = false }
         do {
-            _ = try await APIClient.shared.uploadPhoto(requestId: requestId, imageData: data)
+            if draftUsesSample {
+                _ = try await APIClient.shared.uploadSample(requestId: requestId)
+            } else if let data = draftImage?.jpegData(compressionQuality: 0.82) {
+                _ = try await APIClient.shared.uploadPhoto(requestId: requestId, imageData: data)
+            } else {
+                errorMessage = "Could not read that photo."
+                return
+            }
             errorMessage = nil
+            changingRequestId = nil
+            clearDraft()
             await load()
             await session.refresh()
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func samplePreviewImage() -> UIImage {
+        UIImage(named: "SampleCarPhoto") ?? UIImage()
     }
 }
 

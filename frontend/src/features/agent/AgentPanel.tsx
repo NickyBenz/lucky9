@@ -63,12 +63,12 @@ export function AgentConversation({
 
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-white/10 px-3.5">
-        <div className="flex items-center gap-2">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3.5">
+        <div className="flex min-w-0 items-center gap-2">
           <L9Mark size={24} />
-          <span className="text-sm font-semibold tracking-tight text-white">Lucky9 Agent</span>
+          <span className="truncate text-sm font-semibold tracking-tight text-white">Lucky9 Agent</span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {messages.length > 0 && (
             <button
               type="button"
@@ -332,23 +332,33 @@ export function AgentPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, overlayOnly, onClose]);
 
-  if (!open) return null;
-
   return (
     <>
       <button
         type="button"
         aria-label="Close AI panel"
         onClick={onClose}
-        className={`fixed inset-0 z-30 bg-black/60 backdrop-blur-[1px] ${overlayOnly ? "" : "md:hidden"}`}
+        tabIndex={open ? 0 : -1}
+        className={`fixed inset-0 z-30 bg-black/60 backdrop-blur-[1px] transition-opacity duration-300 ease-out motion-reduce:transition-none ${
+          open ? "opacity-100" : "pointer-events-none opacity-0"
+        } ${overlayOnly ? "" : "md:hidden"}`}
       />
       <aside
         aria-label="Lucky9 Agent"
-        className={`fixed inset-y-0 right-0 z-40 flex h-full w-[min(560px,100%)] shrink-0 flex-col border-l-2 border-white bg-[#0D0D0D] shadow-float ${
-          overlayOnly ? "" : "md:static md:z-auto md:w-[min(46%,680px)] md:min-w-[440px] md:shadow-none"
+        aria-hidden={!open}
+        className={`fixed inset-y-0 right-0 z-40 flex h-full shrink-0 flex-col overflow-hidden border-l-2 bg-[#0D0D0D] shadow-float transition-[width,min-width,transform,border-color] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+          overlayOnly
+            ? `w-[min(560px,100%)] border-white ${open ? "translate-x-0" : "pointer-events-none translate-x-full"}`
+            : `w-[min(560px,100%)] ${
+                open
+                  ? "translate-x-0 border-white md:static md:z-auto md:w-[min(46%,680px)] md:min-w-[440px] md:shadow-none"
+                  : "pointer-events-none translate-x-full border-white md:static md:z-auto md:w-0 md:min-w-0 md:translate-x-0 md:border-l-0 md:shadow-none"
+              }`
         }`}
       >
-        <AgentConversation compact showClose onClose={onClose} />
+        <div className="flex h-full w-full min-w-0 flex-col">
+          <AgentConversation compact showClose onClose={onClose} />
+        </div>
       </aside>
     </>
   );

@@ -519,7 +519,7 @@ def remove_work_order_task(
     task_id: str | None = None,
     task: str | None = None,
 ) -> str:
-    """Remove a task from an open servicing job. Identify the car and the task by name. A job must keep at least one task."""
+    """Remove a task from an open servicing job. Identify the car and the task by name."""
     return _servicing_action(
         car_id=car_id,
         work_order_id=work_order_id,

@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../../api/client";
 import type { FinancialRow, MarginsSummary } from "../../api/types";
 import { ChartCard, CHART_TOOLTIP, DonutChart } from "../../components/charts";
 import { Drawer } from "../../components/Drawer";
-import { Modal, ModalActions } from "../../components/Modal";
 import { hkd, pct } from "../../lib/format";
 import { useFleet } from "../../store/FleetContext";
 
@@ -14,10 +13,6 @@ export function MarginPage() {
   const { period, setPeriod, allCars: cars } = useFleet();
   const [data, setData] = useState<MarginsSummary | null>(null);
   const [selected, setSelected] = useState<FinancialRow | null>(null);
-  const [costOpen, setCostOpen] = useState(false);
-  const [costCar, setCostCar] = useState("L9-007");
-  const [amount, setAmount] = useState("1200");
-  const [category, setCategory] = useState("servicing");
 
   const load = () => api.financials(period).then(setData);
 
@@ -56,19 +51,13 @@ export function MarginPage() {
           <option value="2026-11">November 2026</option>
           <option value="2026-12">December 2026 MTD</option>
         </select>
-        <button
-          className="rounded-md bg-white px-3 py-1 text-xs font-medium text-black transition hover:bg-neutral-200"
-          onClick={() => setCostOpen(true)}
-        >
-          Log cost
-        </button>
         <span className="text-[11px] text-faint">{data.company_share_note}</span>
       </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {[
-          ["Own fleet margin", hkd(data.own_fleet?.total_margin ?? data.total_margin), `${hkd(data.own_fleet?.total_company_revenue ?? data.total_company_revenue)} share`],
-          ["Rented cars margin", hkd(data.rented?.total_margin ?? 0), `${data.rented?.running_count ?? 0} running`],
-          ["Combined margin", hkd(data.combined?.total_margin ?? data.total_margin), `${data.combined?.loss_making_count ?? data.loss_making_count} loss-making`],
+          ["Own fleet margin", hkd(data.own_fleet?.total_margin ?? data.total_margin), "Own cars this period"],
+          ["Rented cars margin", hkd(data.rented?.total_margin ?? 0), "Rented cars this period"],
+          ["Combined margin", hkd(data.combined?.total_margin ?? data.total_margin), "Own fleet and rented cars"],
         ].map(([label, value, note]) => (
           <div key={label} className="rounded-[8px] bg-surface p-3 hairline">
             <div className="text-[11px] uppercase tracking-wide text-faint">{label}</div>
@@ -78,22 +67,15 @@ export function MarginPage() {
         ))}
       </div>
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-        <ChartCard title="Margin by car" note="White is profit, grey is a loss">
-          <div className="h-52">
-            <ResponsiveContainer>
-              <BarChart data={data.cars.map((row) => ({ name: row.car_id, margin: row.margin }))}>
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-                <XAxis dataKey="name" stroke="#A1A1AA" fontSize={10} interval={0} />
-                <YAxis stroke="#A1A1AA" fontSize={11} />
-                <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} formatter={(value) => hkd(Number(value))} />
-                <Bar dataKey="margin" name="Margin" radius={[3, 3, 0, 0]}>
-                  {data.cars.map((row) => (
-                    <Cell key={row.car_id} fill={row.margin < 0 ? "#525252" : "#FFFFFF"} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+        <ChartCard title="Own-fleet profitability" note="Counts, not individual cars">
+          <DonutChart
+            center={String(data.cars.length)}
+            caption="Own cars"
+            data={[
+              { name: "Profitable", value: data.cars.filter((row) => row.margin >= 0).length, fill: "#FFFFFF" },
+              { name: "Loss-making", value: data.cars.filter((row) => row.margin < 0).length, fill: "#525252" },
+            ]}
+          />
         </ChartCard>
 
         <ChartCard title="Own fleet and rented margin">
@@ -130,33 +112,30 @@ export function MarginPage() {
           />
         </ChartCard>
 
-        <ChartCard title="Rented-car margin">
-          <div className="h-52">
-            <ResponsiveContainer>
-              <BarChart data={(data.rented?.rentals || []).filter((row) => row.status !== "booked").map((row) => ({ name: row.rental_id, margin: row.margin }))}>
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-                <XAxis dataKey="name" stroke="#A1A1AA" fontSize={11} />
-                <YAxis stroke="#A1A1AA" fontSize={11} />
-                <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} formatter={(value) => hkd(Number(value))} />
-                <Bar dataKey="margin" name="Margin" radius={[3, 3, 0, 0]}>
-                  {(data.rented?.rentals || [])
-                    .filter((row) => row.status !== "booked")
-                    .map((row) => (
-                      <Cell key={row.rental_id} fill={row.margin < 0 ? "#525252" : "#FFFFFF"} />
-                    ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+        <ChartCard title="Rented-car profitability" note="Booked rentals excluded">
+          <DonutChart
+            center={String((data.rented?.rentals || []).filter((row) => row.status !== "booked").length)}
+            caption="Rentals"
+            data={[
+              {
+                name: "Profitable",
+                value: (data.rented?.rentals || []).filter((row) => row.status !== "booked" && row.margin >= 0).length,
+                fill: "#FFFFFF",
+              },
+              {
+                name: "Loss-making",
+                value: (data.rented?.rentals || []).filter((row) => row.status !== "booked" && row.margin < 0).length,
+                fill: "#525252",
+              },
+            ]}
+          />
         </ChartCard>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3">
         {[
           ["Company revenue", hkd(data.total_company_revenue)],
           ["Total costs", hkd(data.total_costs)],
-          ["Total margin", hkd(data.total_margin)],
-          ["Loss-making cars", String(data.loss_making_count)],
         ].map(([label, value]) => (
           <div key={label} className="rounded-[8px] bg-surface p-3 hairline">
             <div className="text-[11px] uppercase tracking-wide text-faint">{label}</div>
@@ -240,30 +219,18 @@ export function MarginPage() {
       )}
 
       <section className="rounded-[8px] bg-surface p-3 hairline">
-        <header className="mb-2 flex items-center justify-between text-xs font-medium text-white">
-          <span>Revenue vs costs for cars currently in use</span>
-          <span className="flex items-center gap-3 text-[11px] font-normal text-mute">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-sm bg-white" />
-              Company revenue
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-sm bg-[#52525B]" />
-              Costs
-            </span>
-          </span>
-        </header>
-        <div className="h-64">
-          <ResponsiveContainer>
-            <BarChart data={data.in_use_comparison}>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-              <XAxis dataKey="car_id" stroke="#A1A1AA" fontSize={11} />
-              <YAxis stroke="#A1A1AA" fontSize={11} />
-              <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-              <Bar dataKey="company_share" name="Company revenue" fill="#FFFFFF" radius={[3, 3, 0, 0]} />
-              <Bar dataKey="company_costs" name="Costs" fill="#52525B" radius={[3, 3, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+        <header className="mb-2 text-xs font-medium text-white">Cars currently in use</header>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {[
+            ["Cars earning", String(data.in_use_comparison.length)],
+            ["Company revenue", hkd(data.in_use_comparison.reduce((sum, row) => sum + row.company_share, 0))],
+            ["Costs", hkd(data.in_use_comparison.reduce((sum, row) => sum + row.company_costs, 0))],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-md bg-canvas p-3 hairline">
+              <div className="text-[11px] uppercase tracking-wide text-faint">{label}</div>
+              <div className="tabular mt-1 text-lg font-semibold text-white">{value}</div>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -297,18 +264,10 @@ export function MarginPage() {
       </section>
 
       <section className="rounded-[8px] bg-surface p-3 hairline">
-        <header className="mb-2 text-xs font-medium text-white">Servicing expenditure per car</header>
-        <div className="h-56">
-          <ResponsiveContainer>
-            <BarChart data={data.servicing}>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-              <XAxis dataKey="car_id" stroke="#A1A1AA" fontSize={11} />
-              <YAxis stroke="#A1A1AA" fontSize={11} />
-              <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
-              <Bar dataKey="servicing" name="Period servicing" fill="#E4E4E7" radius={[3, 3, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        <header className="mb-2 flex items-center justify-between text-xs font-medium text-white">
+          <span>Servicing expenditure</span>
+          <span className="tabular text-mute">{hkd(data.servicing.reduce((sum, row) => sum + row.servicing, 0))} this period</span>
+        </header>
         <table className="mt-2 w-full text-left text-xs">
           <thead className="text-faint">
             <tr>
@@ -368,44 +327,6 @@ export function MarginPage() {
           </div>
         )}
       </Drawer>
-
-      <Modal open={costOpen} title="Log cost" onClose={() => setCostOpen(false)}>
-        <select
-          className="mb-2 w-full rounded-md border border-white/10 bg-canvas px-2 py-2 text-sm"
-          value={costCar}
-          onChange={(e) => setCostCar(e.target.value)}
-        >
-          {data.cars.map((c) => (
-            <option key={c.car_id}>{c.car_id}</option>
-          ))}
-        </select>
-        <select
-          className="mb-2 w-full rounded-md border border-white/10 bg-canvas px-2 py-2 text-sm"
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-        >
-          {["servicing", "cleaning", "repair", "idle_maintenance"].map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </select>
-        <input
-          className="mb-3 w-full rounded-md border border-white/10 bg-canvas px-2 py-2 text-sm"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-        />
-        <ModalActions onCancel={() => setCostOpen(false)}>
-          <button
-            className="w-full rounded-md bg-white py-2 text-sm font-medium text-black transition hover:bg-neutral-200"
-            onClick={async () => {
-              await api.logCost({ car_id: costCar, category, amount_hkd: Number(amount), period: "2026-12" });
-              setCostOpen(false);
-              await load();
-            }}
-          >
-            Save cost
-          </button>
-        </ModalActions>
-      </Modal>
     </div>
   );
 }

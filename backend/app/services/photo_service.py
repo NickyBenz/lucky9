@@ -114,6 +114,18 @@ def simulate_random_request() -> dict[str, Any]:
     return create_photo_request(wo["work_order_id"], task.get("title"), requested_by="simulated_random", task_id=task["task_id"])
 
 
+def reopen_photos_after_reject(work_order_id: str) -> None:
+    for photo in photo_requests.list_all({"work_order_id": work_order_id}):
+        if photo.get("status") != "uploaded":
+            continue
+        photo["previous_image_ref"] = photo.get("image_ref")
+        photo["previous_uploaded_at"] = photo.get("uploaded_at")
+        photo["status"] = "pending"
+        photo["image_ref"] = None
+        photo["uploaded_at"] = None
+        photo_requests.save(photo)
+
+
 def upload_photo(request_id: str, file: FileStorage | None = None, use_sample: bool = False) -> dict[str, Any]:
     req = photo_requests.get(request_id)
     if not req:

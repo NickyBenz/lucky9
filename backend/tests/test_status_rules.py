@@ -63,6 +63,9 @@ def test_pending_review_photo_reject_and_sign_off(client):
 
     photo = client.post("/api/v1/work-orders/WO-010/photo-requests", json={"task_id": "T1", "prompt": "Wipe the windows"})
     assert photo.status_code == 200
+    request_id = photo.get_json()["photo_request"]["request_id"]
+    uploaded = client.post(f"/api/v1/photo-requests/{request_id}/upload?sample=true")
+    assert uploaded.status_code == 200
 
     missing_note = client.post("/api/v1/work-orders/WO-010/reject", json={})
     assert missing_note.status_code == 400
@@ -73,6 +76,10 @@ def test_pending_review_photo_reject_and_sign_off(client):
     tasks = rejected.get_json()["work_order"]["tasks"]
     assert all(item["status"] == "in_maintenance" for item in tasks)
     assert rejected.get_json()["work_order"]["reject_note"] == "Windows still dirty"
+    reopened = next(item for item in rejected.get_json()["work_order"]["photo_requests"] if item["request_id"] == request_id)
+    assert reopened["status"] == "pending"
+    assert reopened["image_ref"] is None
+    assert reopened["previous_image_ref"]
 
     client.patch("/api/v1/work-orders/WO-010/tasks/T1", json={"completed": True})
     client.patch("/api/v1/work-orders/WO-010/tasks/T2", json={"completed": True})
@@ -96,8 +103,18 @@ def test_add_and_remove_task(client):
     assert first.status_code == 200
     leftover = first.get_json()["work_order"]["tasks"]
     assert len(leftover) == 1
-    blocked = client.delete(f"/api/v1/work-orders/WO-010/tasks/{leftover[0]['task_id']}")
-    assert blocked.status_code == 400
+    last = client.delete(f"/api/v1/work-orders/WO-010/tasks/{leftover[0]['task_id']}")
+    assert last.status_code == 200
+    empty = last.get_json()["work_order"]
+    assert empty["tasks"] == []
+    assert empty["progress_label"] == "No tasks"
+    assert empty["can_complete"] is True
+    car = client.get("/api/v1/cars/L9-010").get_json()["car"]
+    assert car["status"] == "detailing"
+    sent = client.post("/api/v1/work-orders/WO-010/complete")
+    assert sent.status_code == 200
+    car = client.get("/api/v1/cars/L9-010").get_json()["car"]
+    assert car["status"] == "pending"
 
 
 def test_add_and_remove_detailer(client):

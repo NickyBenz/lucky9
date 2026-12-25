@@ -33,6 +33,8 @@ struct PhotoRequest: Codable, Identifiable, Hashable {
     let prompt: String
     var status: String
     var image_ref: String?
+    var previous_image_ref: String?
+    var sample_image: String?
     let requested_at: String
     var uploaded_at: String?
 }

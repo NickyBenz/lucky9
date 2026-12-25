@@ -5,6 +5,7 @@ from typing import Any
 from app.errors import APIError, NotFoundError
 from app.repositories import cars, photo_requests, work_orders
 from app.services.car_service import _task_doc, mark_detailing_after_reject, mark_idle_after_detailing, mark_pending_review
+from app.services.photo_service import reopen_photos_after_reject
 from app.services.catalog import work_order_progress
 from app.services.clock import demo_today, now_iso
 from app.services.event_bus import event_bus
@@ -104,17 +105,14 @@ def add_task(work_order_id: str, title: str) -> dict[str, Any]:
 
 def remove_task(work_order_id: str, task_id: str) -> dict[str, Any]:
     wo = _open_order(work_order_id)
-    if _car_status(wo) == "pending":
-        raise APIError("Reject the car before removing a task")
     _task(wo, task_id)
-    tasks = wo.get("tasks") or []
-    if len(tasks) <= 1:
-        raise APIError("A servicing job needs at least one task")
-    wo["tasks"] = [task for task in tasks if task["task_id"] != task_id]
+    wo["tasks"] = [task for task in (wo.get("tasks") or []) if task["task_id"] != task_id]
     work_orders.save(wo)
     photo_requests.delete_for_task(work_order_id, task_id)
     if _all_done(wo):
         mark_pending_review(wo["car_id"])
+    elif _car_status(wo) == "pending":
+        mark_detailing_after_reject(wo["car_id"], "Task removed from pending review")
     return _publish(wo)
 
 
@@ -140,6 +138,7 @@ def reject_car(work_order_id: str, note: str | None = None) -> dict[str, Any]:
     wo["reject_note"] = note
     wo["sign_off_note"] = None
     work_orders.save(wo)
+    reopen_photos_after_reject(work_order_id)
     car = mark_detailing_after_reject(wo["car_id"], f"Rejected: {note}")
     enriched = _publish(wo)
     event_bus.publish("car.rejected", {"car": car, "work_order": enriched, "note": note})
@@ -175,4 +174,8 @@ def complete_work_order(work_order_id: str) -> dict[str, Any]:
         raise NotFoundError(f"Work order {work_order_id} was not found")
     if wo.get("status") == "complete":
         return {"ok": True, "work_order": work_order_progress(wo), "already_complete": True}
+    if not (wo.get("tasks") or []) and _car_status(wo) == "detailing":
+        car = mark_pending_review(wo["car_id"], trigger="No tasks remaining; detailer sent the car back")
+        enriched = _publish(wo)
+        return {"ok": True, "work_order": enriched, "car": car}
     raise APIError("Sign off the pending car. The car returns to idle after the whole job is signed off.")

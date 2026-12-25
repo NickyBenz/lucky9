@@ -184,18 +184,20 @@ export function AppShell() {
             <Outlet context={{ askAi: openAiWithPrompt }} />
           </main>
           <AgentPanel open={agentOpen} overlayOnly={false} onClose={() => setAgentOpen(false)} />
-          {!agentOpen && (
-            <button
-              type="button"
-              onClick={() => setAgentOpen(true)}
-              className="absolute right-0 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2 rounded-l-lg border border-r-0 border-white/15 bg-white px-2 py-4 text-black shadow-float"
-              title="Open Lucky9 Agent (⌘J)"
-              aria-label="Open Lucky9 Agent"
-            >
-              <L9Mark size={22} inverted />
-              <span className="text-[11px] font-semibold tracking-wide [writing-mode:vertical-rl]">Lucky9 Agent</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setAgentOpen(true)}
+            aria-hidden={agentOpen}
+            tabIndex={agentOpen ? -1 : 0}
+            className={`absolute right-0 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2 rounded-l-lg border border-r-0 border-white/15 bg-white px-2 py-4 text-black shadow-float transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none ${
+              agentOpen ? "pointer-events-none translate-x-3 opacity-0" : "translate-x-0 opacity-100"
+            }`}
+            title="Open Lucky9 Agent (⌘J)"
+            aria-label="Open Lucky9 Agent"
+          >
+            <L9Mark size={22} inverted />
+            <span className="text-[11px] font-semibold tracking-wide [writing-mode:vertical-rl]">Lucky9 Agent</span>
+          </button>
         </div>
       </div>
 

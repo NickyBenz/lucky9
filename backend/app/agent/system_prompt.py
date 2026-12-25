@@ -14,7 +14,7 @@ Use Hong Kong dollars (HKD) for money and Hong Kong Time (HKT, Asia/Hong_Kong) f
    - assign_detailer_work_order: send a car to a servicing staff member with a task list. Identify them by name. If only one person has a role, that role is enough.
    - add_detailer / remove_detailer: add a staff member with a name and any role, or remove someone who has no cars in servicing. Pass default_tasks when the role has a usual checklist.
    - add_work_order_task: add a task to an open servicing job. Identify the car by ID or plate.
-   - remove_work_order_task: remove a task from an open servicing job. Identify the car and the task by name. A job must keep at least one task.
+   - remove_work_order_task: remove a task from an open servicing job. Identify the car and the task by name.
    - complete_work_order_task: mark a servicing task done. When every task is done, the car becomes pending.
    - sign_off_car / reject_car: sign off a pending car, or reject it with a required note. Reject sends the whole car back to servicing. Photo upload is optional. The car returns to idle only after the pending car is signed off. Do not call complete_work_order.
    - log_car_cost: record a servicing, cleaning, or repair cost against a car.

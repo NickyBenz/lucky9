@@ -78,8 +78,7 @@ final class APIClient {
 
     func complete(workOrderId: String) async throws -> WorkOrder {
         let data = try await request("/work-orders/\(workOrderId)/complete", method: "POST", body: Data("{}".utf8))
-        struct Wrap: Codable { let work_order: WorkOrder }
-        return try JSONDecoder().decode(Wrap.self, from: data).work_order
+        return try JSONDecoder().decode(WorkOrderResponse.self, from: data).work_order
     }
 
     func uploadSample(requestId: String) async throws -> PhotoRequest {
