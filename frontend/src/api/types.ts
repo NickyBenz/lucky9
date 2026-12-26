@@ -223,8 +223,32 @@ export interface FinancialRow {
   service_overdue?: boolean;
 }
 
+export interface PeriodTotal {
+  id: string;
+  label: string;
+  own_margin: number;
+  rented_margin: number;
+  combined_margin: number;
+  own_revenue: number;
+  combined_revenue: number;
+  loss_making_count: number;
+}
+
+export interface FinancialPeriods {
+  demo_today: string;
+  mtd: { id: string; label: string };
+  ytd: { id: string; label: string };
+  months: Array<{ id: string; label: string }>;
+  years: Array<{ id: string; label: string }>;
+  to_date: PeriodTotal[];
+  month_totals: PeriodTotal[];
+  year_totals: PeriodTotal[];
+}
+
 export interface MarginsSummary {
   period: string;
+  period_label?: string;
+  period_kind?: string;
   company_share_note: string;
   total_company_revenue: number;
   total_costs: number;

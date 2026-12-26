@@ -13,4 +13,9 @@ export const AGENT_TEMPLATES = [
   "List the rented cars that are running",
   "Which rented cars haven't covered their cost?",
   "Summarize the fleet",
+  "Show margin for MTD",
+  "Show margin for YTD",
+  "Show margin for November 2026",
+  "Show margin for 2026",
+  "Show margin for 2025",
 ];

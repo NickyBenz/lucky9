@@ -48,7 +48,7 @@ export function FleetProvider({ children }: { children: ReactNode }) {
   const [groupBy, setGroupBy] = useState("");
   const [flagOverdue, setFlagOverdue] = useState(false);
   const [selectedCarId, setSelectedCarId] = useState<string | null>(null);
-  const [period, setPeriod] = useState("2026-11");
+  const [period, setPeriod] = useState("mtd");
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {

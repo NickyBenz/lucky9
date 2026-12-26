@@ -87,6 +87,67 @@ NOV_FINANCIALS = [
     ("L9-012", 11000, 3300, 800, 0, 1000, 1200, 200, 100, 0.03),
 ]
 
+# Historical months use the November mix scaled by a monthly factor.
+HISTORY_FACTORS = {
+    "2025-01": 0.78,
+    "2025-02": 0.74,
+    "2025-03": 0.86,
+    "2025-04": 0.91,
+    "2025-05": 0.88,
+    "2025-06": 0.93,
+    "2025-07": 0.97,
+    "2025-08": 0.95,
+    "2025-09": 0.90,
+    "2025-10": 0.94,
+    "2025-11": 0.99,
+    "2025-12": 1.04,
+    "2026-01": 0.80,
+    "2026-02": 0.76,
+    "2026-03": 0.87,
+    "2026-04": 0.92,
+    "2026-05": 0.89,
+    "2026-06": 0.94,
+    "2026-07": 0.98,
+    "2026-08": 0.96,
+    "2026-09": 0.91,
+    "2026-10": 0.95,
+}
+
+
+def _scaled_financials(factor: float) -> list[tuple]:
+    rows = []
+    for car_id, gross, _share, cleaning, servicing, idle_m, insurance, other, _margin, _pct in NOV_FINANCIALS:
+        scaled_gross = round(gross * factor)
+        scaled_cleaning = round(cleaning * factor)
+        scaled_servicing = round(servicing * factor)
+        scaled_idle = round(idle_m * factor)
+        scaled_insurance = round(insurance * factor)
+        scaled_other = round(other * factor)
+        share = round(scaled_gross * 0.30)
+        costs_total = scaled_cleaning + scaled_servicing + scaled_idle + scaled_insurance + scaled_other
+        margin = share - costs_total
+        margin_pct = round(margin / share, 2) if share else 0
+        rows.append(
+            (
+                car_id,
+                scaled_gross,
+                share,
+                scaled_cleaning,
+                scaled_servicing,
+                scaled_idle,
+                scaled_insurance,
+                scaled_other,
+                margin,
+                margin_pct,
+            )
+        )
+    return rows
+
+
+def history_financials() -> list[tuple[str, list[tuple]]]:
+    return [(period, _scaled_financials(factor)) for period, factor in HISTORY_FACTORS.items()]
+
+
 # December 2026 MTD — smaller illustrative numbers
 DEC_FINANCIALS = [
     ("L9-001", 19600, 5880, 600, 0, 0, 800, 280, 4200, 0.71),
@@ -375,6 +436,10 @@ def seed_all() -> None:
             }
         )
 
+    for period, rows in history_financials():
+        for row in rows:
+            financial_periods.insert(_financial_doc(period, row))
+
     for row in NOV_FINANCIALS:
         financial_periods.insert(_financial_doc("2026-11", row))
         car_id, gross, share, cleaning, servicing, idle_m, insurance, other, margin, margin_pct = row
@@ -606,6 +671,10 @@ def seed_if_empty() -> bool:
     if not any(car.get("status") == "pending" for car in cars):
         reset_demo()
         return True
+    periods = {row.get("period") for row in repos["financial_periods"].list_all()}
+    if "2025-01" not in periods:
+        reset_demo()
+        return True
     return seeded
 
 
@@ -616,7 +685,8 @@ def reset_demo() -> None:
 
 def verify_margin_math() -> list[str]:
     errors = []
-    for period, rows in (("2026-11", NOV_FINANCIALS), ("2026-12", DEC_FINANCIALS)):
+    checks = [("2026-11", NOV_FINANCIALS), ("2026-12", DEC_FINANCIALS), *history_financials()]
+    for period, rows in checks:
         for row in rows:
             car_id, gross, share, cleaning, servicing, idle_m, insurance, other, margin, margin_pct = row
             expected_share = round(gross * 0.30)

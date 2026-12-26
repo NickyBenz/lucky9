@@ -201,7 +201,8 @@ def _windows_from_payload(name: str, payload: dict[str, Any]) -> list[dict[str, 
         add("photo", photo.get("request_id"), photo.get("prompt") or photo.get("request_id"), "/detailers", photo)
     if name in {"get_margins_summary", "get_car_financials"}:
         record_id = payload.get("car_id") or payload.get("period") or "margin"
-        add("margin", str(record_id), "Margin", "/margin", payload)
+        label = payload.get("period_label") or "Margin"
+        add("margin", str(record_id), str(label), "/margin", payload)
     unique: list[dict[str, Any]] = []
     seen: set[str] = set()
     for window in windows:

@@ -166,7 +166,12 @@ def list_rentals(status: str | None = None, period: str | None = None) -> list[d
     if status:
         rows = [r for r in rows if r["status"] == status]
     if period:
-        rows = [r for r in rows if r["period"] == period]
+        from app.repositories.financial_periods import list_all as list_financial_rows
+        from app.services.clock import demo_today
+        from app.services.periods import resolve_period
+
+        months = set(resolve_period(period, sorted({row["period"] for row in list_financial_rows()}), demo_today())["months"])
+        rows = [r for r in rows if (r.get("starts_at") or "")[:7] in months]
     return rows
 
 

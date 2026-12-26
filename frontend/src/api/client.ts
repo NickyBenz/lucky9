@@ -68,6 +68,7 @@ export const api = {
     request(`/cars/${carId}/assign-driver`, { method: "POST", body: JSON.stringify({ driver_id }) }),
   returnCar: (carId: string) => request(`/cars/${carId}/return-car`, { method: "POST" }),
   financials: (period: string) => request<import("./types").MarginsSummary>(`/financials?period=${period}`),
+  financialPeriods: () => request<import("./types").FinancialPeriods>("/financials/periods"),
   rentals: (params?: Record<string, string>) => {
     const q = params ? `?${new URLSearchParams(params)}` : "";
     return request<{ rentals: import("./types").Rental[]; count: number }>(`/rentals${q}`);

@@ -148,13 +148,13 @@ def get_fleet_telemetry() -> str:
 
 @mcp.tool()
 def get_margins_summary(period: str = "2026-11") -> str:
-    """Own-fleet, rented-car and combined margin summary for 2026-11 (November 2026) or 2026-12 (December 2026 MTD). Driver revenue is after Uber's cut."""
+    """Own-fleet, rented-car and combined margin. period can be mtd, ytd, a month like 2026-11, or a year like 2026 or 2025. Driver revenue is after Uber's cut."""
     return _dump(_request("GET", "/financials", params={"period": period}))
 
 
 @mcp.tool()
 def get_car_financials(car_id: str, period: str = "2026-11") -> str:
-    """Revenue, cost lines, servicing, idle maintenance and margin for one car."""
+    """Revenue, cost lines, servicing, idle maintenance and margin for one car. period can be mtd, ytd, a month like 2026-11, or a year like 2026."""
     resolved = _resolve_car_id(car_id)
     return _dump(_request("GET", f"/financials/{resolved}", params={"period": period}))
 

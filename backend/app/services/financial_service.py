@@ -8,6 +8,8 @@ from app.repositories import cars, costs, financial_periods
 from app.services.catalog import get_enriched_car, list_enriched_cars
 from app.services.clock import demo_today, now_iso
 from app.services.event_bus import event_bus
+from app.repositories.financial_periods import list_all as list_financial_rows
+from app.services.periods import period_catalog, resolve_period
 from app.services.rental_service import company_share_note, company_share_rate, rentals_summary
 
 COST_FIELD = {
@@ -20,7 +22,45 @@ COST_FIELD = {
 }
 
 DEFAULT_PERIOD = "2026-11"
-VALID_PERIODS = {"2026-11", "2026-12"}
+SUM_FIELDS = (
+    "gross_trip_revenue",
+    "company_share",
+    "cleaning",
+    "servicing",
+    "idle_maintenance",
+    "insurance",
+    "other_operating",
+)
+
+
+def available_months() -> list[str]:
+    return sorted({row["period"] for row in list_financial_rows()})
+
+
+def resolved_period(period: str | None) -> dict:
+    return resolve_period(period or DEFAULT_PERIOD, available_months(), demo_today())
+
+
+def _period_card(period_id: str) -> dict[str, Any]:
+    summary = margins_summary(period_id)
+    return {
+        "id": period_id,
+        "label": summary["period_label"],
+        "own_margin": summary["own_fleet"]["total_margin"],
+        "rented_margin": summary["rented"]["total_margin"],
+        "combined_margin": summary["combined"]["total_margin"],
+        "own_revenue": summary["own_fleet"]["total_company_revenue"],
+        "combined_revenue": summary["combined"]["total_company_revenue"],
+        "loss_making_count": summary["combined"]["loss_making_count"],
+    }
+
+
+def list_periods() -> dict:
+    catalog = period_catalog(available_months(), demo_today())
+    catalog["to_date"] = [_period_card("mtd"), _period_card("ytd")]
+    catalog["month_totals"] = [_period_card(item["id"]) for item in catalog["months"]]
+    catalog["year_totals"] = [_period_card(item["id"]) for item in catalog["years"]]
+    return catalog
 
 
 def _recompute(doc: dict[str, Any]) -> dict[str, Any]:
@@ -56,10 +96,34 @@ def _attach_car(doc: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _aggregate_month_rows(months: list[str]) -> list[dict[str, Any]]:
+    totals: dict[str, dict[str, Any]] = {}
+    for month in months:
+        for row in financial_periods.list_period(month):
+            current = totals.get(row["car_id"])
+            if not current:
+                current = {"car_id": row["car_id"], "period": month, **{field: 0 for field in SUM_FIELDS}}
+                totals[row["car_id"]] = current
+            for field in SUM_FIELDS:
+                current[field] = (current.get(field) or 0) + (row.get(field) or 0)
+    rows = []
+    for car_id in sorted(totals):
+        row = totals[car_id]
+        row["driver_revenue"] = row["gross_trip_revenue"]
+        row["company_costs"] = (
+            row["cleaning"] + row["servicing"] + row["idle_maintenance"] + row["insurance"] + row["other_operating"]
+        )
+        row["margin"] = row["company_share"] - row["company_costs"]
+        row["margin_pct"] = round(row["margin"] / row["company_share"], 4) if row["company_share"] else None
+        rows.append(row)
+    return rows
+
+
 def period_rows(period: str) -> list[dict[str, Any]]:
-    if period not in VALID_PERIODS:
-        raise APIError(f"Unknown period {period}. Use 2026-11 or 2026-12.")
-    return [_attach_car(row) for row in financial_periods.list_period(period)]
+    resolved = resolved_period(period)
+    if not resolved["months"]:
+        raise APIError(f"No financials for {resolved['label']}")
+    return [_attach_car(row) for row in _aggregate_month_rows(resolved["months"])]
 
 
 def margins_summary(period: str = DEFAULT_PERIOD) -> dict[str, Any]:
@@ -73,12 +137,16 @@ def margins_summary(period: str = DEFAULT_PERIOD) -> dict[str, Any]:
     in_use_ids = {c["car_id"] for c in fleet if c["status"] == "in_use"}
     idle_rows = [r for r in rows if r["car_id"] in idle_ids]
     in_use_rows = [r for r in rows if r["car_id"] in in_use_ids]
+    resolved = resolved_period(period)
     rented = rentals_summary(period)
     combined_revenue = total_revenue + rented["total_company_revenue"]
     combined_costs = total_costs + rented["total_costs"]
     combined_margin = total_margin + rented["total_margin"]
     return {
-        "period": period,
+        "period": resolved["id"],
+        "period_label": resolved["label"],
+        "period_kind": resolved["kind"],
+        "months": resolved["months"],
         "company_share_rate": company_share_rate(),
         "company_share_note": company_share_note(),
         "total_company_revenue": total_revenue,
@@ -143,11 +211,16 @@ def car_financials(car_id: str, period: str = DEFAULT_PERIOD) -> dict[str, Any]:
     car = cars.get(car_id)
     if not car:
         raise NotFoundError(f"Car {car_id} was not found")
-    row = financial_periods.get(car_id, period)
-    if not row:
-        raise NotFoundError(f"No financials for {car_id} in {period}")
-    attached = _attach_car(row)
-    attached["cost_log"] = costs.list_all({"car_id": car_id, "period": period})
+    resolved = resolved_period(period)
+    rows = [row for row in _aggregate_month_rows(resolved["months"]) if row["car_id"] == car["car_id"]]
+    if not rows:
+        raise NotFoundError(f"No financials for {car_id} in {resolved['label']}")
+    attached = _attach_car(rows[0])
+    attached["period"] = resolved["id"]
+    attached["period_label"] = resolved["label"]
+    attached["cost_log"] = [
+        item for item in costs.list_all({"car_id": car["car_id"]}) if item.get("period") in resolved["months"]
+    ]
     attached["company_share_note"] = company_share_note()
     return attached
 
@@ -167,10 +240,12 @@ def log_cost(
         raise APIError("amount_hkd must be greater than 0")
     if category not in COST_FIELD:
         raise APIError(f"Invalid cost category {category}")
-    period = period or "2026-12"
-    if period not in VALID_PERIODS:
-        raise APIError(f"Unknown period {period}")
     date = date or demo_today()
+    period = period or date[:7]
+    if period in {"mtd", "ytd"} or (len(period) == 4 and period.isdigit()):
+        period = date[:7]
+    if period not in available_months():
+        raise APIError(f"Unknown period {period}")
     record = {
         "cost_id": costs.next_id(),
         "car_id": car_id,

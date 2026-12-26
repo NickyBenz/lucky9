@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, request
 
 from app.schemas.requests import CostLogRequest
-from app.services.financial_service import car_financials, log_cost, margins_summary
+from app.services.financial_service import car_financials, list_periods, log_cost, margins_summary
 
 bp = Blueprint("financials", __name__)
 
@@ -10,6 +10,11 @@ bp = Blueprint("financials", __name__)
 def summary():
     period = request.args.get("period") or "2026-11"
     return jsonify(margins_summary(period))
+
+
+@bp.get("/financials/periods")
+def periods():
+    return jsonify(list_periods())
 
 
 @bp.get("/financials/<car_id>")

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../../api/client";
-import type { FinancialRow, MarginsSummary } from "../../api/types";
+import type { FinancialPeriods, FinancialRow, MarginsSummary, PeriodTotal } from "../../api/types";
 import { ChartCard, CHART_TOOLTIP, DonutChart } from "../../components/charts";
 import { Drawer } from "../../components/Drawer";
 import { hkd, pct } from "../../lib/format";
@@ -12,12 +12,14 @@ const TOOLTIP_STYLE = CHART_TOOLTIP;
 export function MarginPage() {
   const { period, setPeriod, allCars: cars } = useFleet();
   const [data, setData] = useState<MarginsSummary | null>(null);
+  const [periods, setPeriods] = useState<FinancialPeriods | null>(null);
   const [selected, setSelected] = useState<FinancialRow | null>(null);
 
   const load = () => api.financials(period).then(setData);
 
   useEffect(() => {
     load().catch(() => undefined);
+    api.financialPeriods().then(setPeriods).catch(() => undefined);
   }, [period, cars]);
 
   if (!data)
@@ -48,9 +50,32 @@ export function MarginPage() {
           value={period}
           onChange={(e) => setPeriod(e.target.value)}
         >
-          <option value="2026-11">November 2026</option>
-          <option value="2026-12">December 2026 MTD</option>
+          <optgroup label="To date">
+            <option value="mtd">{periods?.mtd.label || "Month to date"}</option>
+            <option value="ytd">{periods?.ytd.label || "Year to date"}</option>
+          </optgroup>
+          <optgroup label="Months">
+            {(periods?.months || [
+              { id: "2026-12", label: "December 2026 MTD" },
+              { id: "2026-11", label: "November 2026" },
+            ]).map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Years">
+            {(periods?.years || [
+              { id: "2026", label: "2026" },
+              { id: "2025", label: "2025" },
+            ]).map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </optgroup>
         </select>
+        <span className="text-[11px] text-faint">{data.period_label || period}</span>
         <span className="text-[11px] text-faint">{data.company_share_note}</span>
       </div>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -292,7 +317,14 @@ export function MarginPage() {
         </table>
       </section>
 
-      <Drawer open={!!selected} title={selected ? `${selected.car_id} margin` : "Margin"} onClose={() => setSelected(null)} wide>
+      {periods && (
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+          <PeriodTable title="Each month" rows={periods.month_totals} selected={period} onSelect={setPeriod} scroll />
+          <PeriodTable title="Each year" rows={periods.year_totals} selected={period} onSelect={setPeriod} />
+        </div>
+      )}
+
+      <Drawer open={!!selected} title={selected ? `${selected.car_id} margin · ${data.period_label || period}` : "Margin"} onClose={() => setSelected(null)} wide>
         {selected && (
           <div className="space-y-3">
             <div className="tabular text-xl font-semibold text-white">{hkd(selected.margin)}</div>
@@ -328,5 +360,51 @@ export function MarginPage() {
         )}
       </Drawer>
     </div>
+  );
+}
+
+function PeriodTable({
+  title,
+  rows,
+  selected,
+  onSelect,
+  scroll = false,
+}: {
+  title: string;
+  rows: PeriodTotal[];
+  selected: string;
+  onSelect: (period: string) => void;
+  scroll?: boolean;
+}) {
+  return (
+    <section className="rounded-[8px] bg-surface p-3 hairline">
+      <header className="mb-2 text-xs font-medium text-white">{title}</header>
+      <div className={scroll ? "max-h-72 overflow-auto" : undefined}>
+      <table className="w-full text-left text-xs">
+        <thead className="text-faint">
+          <tr>
+            <th className="font-medium">Period</th>
+            <th className="font-medium">Own fleet</th>
+            <th className="font-medium">Rented</th>
+            <th className="font-medium">Combined</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr
+              key={row.id}
+              className={`cursor-pointer border-t border-white/5 ${selected === row.id ? "bg-white/5" : ""}`}
+              onClick={() => onSelect(row.id)}
+            >
+              <td className="py-1.5 text-white">{row.label}</td>
+              <td className={`tabular ${row.own_margin < 0 ? "text-mute" : "text-white"}`}>{hkd(row.own_margin)}</td>
+              <td className={`tabular ${row.rented_margin < 0 ? "text-mute" : "text-white"}`}>{hkd(row.rented_margin)}</td>
+              <td className={`tabular ${row.combined_margin < 0 ? "text-mute" : "text-white"}`}>{hkd(row.combined_margin)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      </div>
+    </section>
   );
 }
