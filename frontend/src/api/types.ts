@@ -315,6 +315,18 @@ export interface AgentWindow {
   record: Record<string, unknown>;
 }
 
+export interface AgentQuestionOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface AgentQuestion {
+  question: string;
+  options: AgentQuestionOption[];
+  allow_custom?: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -323,5 +335,6 @@ export interface ChatMessage {
   photos?: PhotoRequest[];
   steps?: AgentStep[];
   windows?: AgentWindow[];
+  question?: AgentQuestion | null;
   error?: boolean;
 }

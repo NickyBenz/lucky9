@@ -37,9 +37,14 @@ def test_november_l9_004_and_l9_007_match_spec():
     assert rows["L9-003"][8] == 6950
 
 
-def test_december_period_has_twelve_cars():
+def test_december_period_has_the_full_fleet():
+    from scripts.seed import FLEET, december_financials, november_financials
+
+    assert len(FLEET) == 36
     assert len(DEC_FINANCIALS) == 12
     assert len(NOV_FINANCIALS) == 12
+    assert len(november_financials()) == 36
+    assert len(december_financials()) == 36
 
 
 def test_mtd_ytd_month_and_year_margins(client):

@@ -28,13 +28,13 @@ def client():
 
 def test_seed_split_and_overdue(client):
     stats = client.get("/api/v1/cars/stats").get_json()
-    assert stats["total"] == 12
-    assert stats["in_use"] == 5
-    assert stats["idle"] == 4
-    assert stats["detailing"] == 2
-    assert stats["pending"] == 1
-    assert set(stats["overdue_cleaning"]) == {"L9-009", "L9-010", "L9-012"}
-    assert stats["overdue_service"] == ["L9-007"]
+    assert stats["total"] == 36
+    assert stats["in_use"] == 17
+    assert stats["idle"] == 11
+    assert stats["detailing"] == 5
+    assert stats["pending"] == 3
+    assert {"L9-009", "L9-010", "L9-012"} <= set(stats["overdue_cleaning"])
+    assert "L9-007" in stats["overdue_service"]
 
 
 def test_detailing_cannot_go_directly_to_in_use(client):
@@ -158,9 +158,9 @@ def test_reset_is_idempotent(client):
     assert first.status_code == 200
     assert second.status_code == 200
     stats = client.get("/api/v1/cars/stats").get_json()
-    assert stats["total"] == 12
-    assert stats["detailing"] == 2
-    assert stats["pending"] == 1
+    assert stats["total"] == 36
+    assert stats["detailing"] == 5
+    assert stats["pending"] == 3
     assert verify_margin_math() == []
 
 

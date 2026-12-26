@@ -1,4 +1,16 @@
-from app.agent.orchestrator import _step_label, _windows_from_payload
+from app.agent.orchestrator import _normalize_question, _step_label, _windows_from_payload
+
+
+def test_normalize_question_accepts_labels_and_objects():
+    question = _normalize_question(
+        {
+            "question": "Which car should I send?",
+            "options": ["L9-006 · LX 1106", {"label": "L9-007 · LX 1107", "description": "Idle"}],
+        }
+    )
+    assert question["question"] == "Which car should I send?"
+    assert [item["label"] for item in question["options"]] == ["L9-006 · LX 1106", "L9-007 · LX 1107"]
+    assert question["allow_custom"] is True
 
 
 def test_step_label_includes_target():

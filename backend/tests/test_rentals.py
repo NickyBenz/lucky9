@@ -28,13 +28,15 @@ def client():
 
 def test_own_fleet_figures_unchanged(client):
     stats = client.get("/api/v1/cars/stats").get_json()
-    assert stats["total"] == 12
-    assert stats["in_use"] == 5
+    assert stats["total"] == 36
+    assert stats["in_use"] == 17
     summary = client.get("/api/v1/financials?period=2026-11").get_json()
-    assert summary["total_company_revenue"] == 59190
-    assert summary["total_costs"] == 48050
-    assert summary["total_margin"] == 11140
-    assert summary["loss_making_count"] == 5
+    original = [row for row in summary["cars"] if row["car_id"] <= "L9-012"]
+    assert sum(row["company_share"] for row in original) == 59190
+    assert sum(row["company_costs"] for row in original) == 48050
+    assert sum(row["margin"] for row in original) == 11140
+    assert sum(1 for row in original if row["margin"] < 0) == 5
+    assert len(summary["cars"]) == 36
     assert verify_margin_math() == []
     assert "after Uber's cut" in summary["company_share_note"]
 
@@ -64,7 +66,9 @@ def test_seeded_rental_share_and_margin(client):
 def test_rental_period_totals_and_combined_margin(client):
     november = client.get("/api/v1/financials?period=2026-11").get_json()
     assert november["rented"]["total_margin"] == 2760
-    assert november["combined"]["total_margin"] == 11140 + 2760
+    original_margin = sum(row["margin"] for row in november["cars"] if row["car_id"] <= "L9-012")
+    assert original_margin == 11140
+    assert november["combined"]["total_margin"] == november["own_fleet"]["total_margin"] + 2760
 
     december = client.get("/api/v1/financials?period=2026-12").get_json()
     rented_ids = {row["rental_id"] for row in december["rented"]["rentals"]}
@@ -102,7 +106,7 @@ def test_only_running_rentals_on_map(client):
     ids = {row["rental_id"] for row in rented}
     assert ids == {"RENT-001", "RENT-002"}
     own = [row for row in snap if not row.get("rented")]
-    assert len(own) == 12
+    assert len(own) == 36
 
 
 def test_log_entry_extend_end_and_delete(client):

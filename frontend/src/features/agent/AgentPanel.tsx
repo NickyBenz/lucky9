@@ -7,6 +7,7 @@ import { MarkdownContent } from "../../components/MarkdownContent";
 import { useFleet } from "../../store/FleetContext";
 import { useAgent } from "./AgentContext";
 import { AgentWindows } from "./AgentWindows";
+import { QuestionCard } from "./QuestionCard";
 import { ServicingComposer, wantsServicingPicker } from "./ServicingComposer";
 import { AGENT_TEMPLATES } from "./suggestions";
 
@@ -200,6 +201,7 @@ export function AgentConversation({
                 chatError={chatError}
                 lastFailed={lastFailed}
                 onRetry={ask}
+                onAnswer={ask}
                 onOpenPhoto={setLightbox}
               />
             ))}
@@ -289,6 +291,7 @@ function MessageBlock({
   chatError,
   lastFailed,
   onRetry,
+  onAnswer,
   onOpenPhoto,
 }: {
   msg: ChatMessage;
@@ -297,6 +300,7 @@ function MessageBlock({
   chatError: string | null;
   lastFailed: string | null;
   onRetry: (text: string) => void;
+  onAnswer: (text: string) => void;
   onOpenPhoto: (src: string) => void;
 }) {
   if (msg.role === "user") {
@@ -364,7 +368,7 @@ function MessageBlock({
               </button>
             )}
           </div>
-        ) : msg.content ? (
+        ) : msg.question ? null : msg.content ? (
           <MarkdownContent content={msg.content} />
         ) : busy && isLast ? (
           <div className="inline-flex items-center gap-2 py-1 text-xs text-mute">
@@ -380,6 +384,11 @@ function MessageBlock({
               (win) => win.kind !== "photo" || !(msg.photos || []).some((photo) => photo.request_id === win.id),
             )}
           />
+        </div>
+      )}
+      {msg.question && msg.question.options.length > 0 && (
+        <div className="pl-6">
+          <QuestionCard question={msg.question} disabled={busy} answered={!isLast} onAnswer={onAnswer} />
         </div>
       )}
     </div>

@@ -19,7 +19,18 @@ def _with_orders(detailer: dict) -> dict:
 
 @bp.get("/detailers")
 def list_detailers():
-    return jsonify({"detailers": [_with_orders(detailer) for detailer in detailers.list_all()]})
+    orders = list_work_orders()
+    by_detailer: dict[str, list] = {}
+    for order in orders:
+        by_detailer.setdefault(order["detailer_id"], []).append(order)
+    rows = []
+    for detailer in detailers.list_all():
+        item = enrich_detailer(detailer)
+        item_orders = by_detailer.get(detailer["detailer_id"], [])
+        item["work_orders"] = item_orders
+        item["open_work_orders"] = [order for order in item_orders if order["status"] == "open"]
+        rows.append(item)
+    return jsonify({"detailers": rows})
 
 
 @bp.post("/detailers")

@@ -49,6 +49,21 @@ COORDS = {
     "Detail bay 1": (22.3242, 114.2128),
     "Detail bay 2": (22.3240, 114.2132),
     "Detail bay 3": (22.3238, 114.2136),
+    "Detail bay 4": (22.3244, 114.2124),
+    "Detail bay 5": (22.3234, 114.2140),
+    "Wan Chai": (22.2796, 114.1722),
+    "Sha Tin": (22.3820, 114.1880),
+    "Tuen Mun": (22.3910, 113.9770),
+    "Tai Po": (22.4500, 114.1690),
+    "Aberdeen": (22.2480, 114.1550),
+    "Hung Hom": (22.3030, 114.1820),
+    "Sham Shui Po": (22.3300, 114.1620),
+    "Tsuen Wan": (22.3710, 114.1140),
+    "North Point": (22.2910, 114.2000),
+    "Yau Ma Tei": (22.3120, 114.1700),
+    "Diamond Hill": (22.3400, 114.2020),
+    "Tseung Kwan O": (22.3080, 114.2600),
+    "Causeway Bay": (22.2800, 114.1850),
 }
 
 DETAILERS = [
@@ -69,7 +84,77 @@ DRIVERS = [
     ("DRV-10", "Grace Ng", False, None),
     ("DRV-11", "Hugo Yip", False, None),
     ("DRV-12", "Iris Fong", False, None),
+    ("DRV-13", "Adrian Cheung", True, "L9-013"),
+    ("DRV-14", "Bianca Ho", True, "L9-014"),
+    ("DRV-15", "Calvin Yip", True, "L9-015"),
+    ("DRV-16", "Diana Kwok", True, "L9-016"),
+    ("DRV-17", "Ethan Lau", True, "L9-017"),
+    ("DRV-18", "Fiona Mak", True, "L9-018"),
+    ("DRV-19", "Gavin Tsang", True, "L9-019"),
+    ("DRV-20", "Hannah Chow", True, "L9-020"),
+    ("DRV-21", "Ivan Poon", True, "L9-021"),
+    ("DRV-22", "Jasmine Hui", True, "L9-022"),
+    ("DRV-23", "Keith Lam", True, "L9-023"),
+    ("DRV-24", "Lydia So", True, "L9-024"),
+    ("DRV-25", "Marco Sit", True, None),
+    ("DRV-26", "Nadia Yeung", True, None),
 ]
+
+EXTRA_MODELS = [
+    ("Toyota", "Corolla"),
+    ("Toyota", "Prius"),
+    ("Honda", "Civic"),
+    ("Toyota", "Camry"),
+    ("Hyundai", "Ioniq"),
+    ("Honda", "Accord"),
+    ("Nissan", "Sentra"),
+]
+EXTRA_COLOURS = ["White", "Silver", "Black", "Grey", "Blue", "Red"]
+EXTRA_ROAD = [
+    "Wan Chai",
+    "Sha Tin",
+    "Tuen Mun",
+    "Tai Po",
+    "Aberdeen",
+    "Hung Hom",
+    "Sham Shui Po",
+    "Tsuen Wan",
+    "North Point",
+    "Yau Ma Tei",
+    "Diamond Hill",
+    "Tseung Kwan O",
+]
+
+
+def _extra_fleet() -> list[tuple]:
+    rows = []
+    for index, number in enumerate(range(13, 37)):
+        car_id = f"L9-{number:03d}"
+        plate = f"LX {1100 + number}"
+        make, model = EXTRA_MODELS[index % len(EXTRA_MODELS)]
+        year = 2020 + (index % 4)
+        colour = EXTRA_COLOURS[index % len(EXTRA_COLOURS)]
+        odo = 16000 + index * 1700
+        cleaned = "2026-12-20" if index % 5 else "2026-12-21"
+        serviced = "2026-09-15" if index % 3 else "2026-10-08"
+        service_cost = 2800 + (index % 6) * 400
+        if number <= 24:
+            location = EXTRA_ROAD[number - 13]
+            rows.append((car_id, plate, make, model, year, colour, odo, "in_use", f"DRV-{number:02d}", None, None, location, 16 + (index % 18), cleaned, serviced, service_cost))
+        elif number <= 31:
+            rows.append((car_id, plate, make, model, year, colour, odo, "idle", None, None, None, "Depot — Kowloon Bay", None, cleaned, serviced, service_cost))
+        elif number <= 34:
+            bay = f"Detail bay {number - 30}"
+            detailer = "DET-01" if number != 33 else "DET-02"
+            rows.append((car_id, plate, make, model, year, colour, odo, "detailing", None, detailer, f"WO-{number:03d}", bay, None, cleaned, serviced, service_cost))
+        else:
+            bay = "Detail bay 5" if number == 36 else "Detail bay 4"
+            detailer = "DET-02" if number == 35 else "DET-01"
+            rows.append((car_id, plate, make, model, year, colour, odo, "pending", None, detailer, f"WO-{number:03d}", bay, None, cleaned, serviced, service_cost))
+    return rows
+
+
+FLEET = FLEET + _extra_fleet()
 
 # November 2026 fixtures from the spec
 NOV_FINANCIALS = [
@@ -116,7 +201,7 @@ HISTORY_FACTORS = {
 
 def _scaled_financials(factor: float) -> list[tuple]:
     rows = []
-    for car_id, gross, _share, cleaning, servicing, idle_m, insurance, other, _margin, _pct in NOV_FINANCIALS:
+    for car_id, gross, _share, cleaning, servicing, idle_m, insurance, other, _margin, _pct in november_financials():
         scaled_gross = round(gross * factor)
         scaled_cleaning = round(cleaning * factor)
         scaled_servicing = round(servicing * factor)
@@ -142,6 +227,47 @@ def _scaled_financials(factor: float) -> list[tuple]:
             )
         )
     return rows
+
+
+def _money_row(car_id: str, gross: int, cleaning: int, servicing: int, idle_m: int, insurance: int, other: int) -> tuple:
+    share = round(gross * 0.30)
+    costs_total = cleaning + servicing + idle_m + insurance + other
+    margin = share - costs_total
+    margin_pct = round(margin / share, 2) if share else 0
+    return (car_id, gross, share, cleaning, servicing, idle_m, insurance, other, margin, margin_pct)
+
+
+def extra_financials(period: str) -> list[tuple]:
+    december = period == "2026-12"
+    rows = []
+    for index, car in enumerate(_extra_fleet()):
+        car_id, _plate, _make, _model, _year, _colour, _odo, status, *_rest = car
+        if status == "in_use":
+            gross = 18000 + index * 400
+            cleaning, servicing, idle_m, insurance, other = 800, 0, 0, 1200, 300
+        elif status == "idle":
+            gross = 7000 + index * 200
+            cleaning, servicing, idle_m, insurance, other = 800, 0, 900, 1200, 200
+        else:
+            gross = 5000 + index * 150
+            cleaning, servicing, idle_m, insurance, other = 800, 1800 if status == "detailing" else 0, 400, 1200, 200
+        if december:
+            gross = round(gross * 0.7)
+            cleaning = round(cleaning * 0.75)
+            servicing = round(servicing * 0.7)
+            idle_m = round(idle_m * 0.7)
+            insurance = round(insurance * 0.67)
+            other = round(other * 0.7)
+        rows.append(_money_row(car_id, gross, cleaning, servicing, idle_m, insurance, other))
+    return rows
+
+
+def november_financials() -> list[tuple]:
+    return [*NOV_FINANCIALS, *extra_financials("2026-11")]
+
+
+def december_financials() -> list[tuple]:
+    return [*DEC_FINANCIALS, *extra_financials("2026-12")]
 
 
 def history_financials() -> list[tuple[str, list[tuple]]]:
@@ -197,6 +323,11 @@ TELEMETRY_ROUTES = {
     "L9-004": _loop_route(22.2800, 114.1850, "Causeway Bay (stopped)", 0, stopped=True),
     "L9-005": _loop_route(22.3104, 114.2260, "Kwun Tong", 21),
 }
+for row in FLEET:
+    car_id, _plate, _make, _model, _year, _colour, _odo, status, _driver, _detailer, _wo, location, speed, *_rest = row
+    if status == "in_use" and car_id not in TELEMETRY_ROUTES:
+        lat, lng = COORDS[location]
+        TELEMETRY_ROUTES[car_id] = _loop_route(lat, lng, location, speed or 18, stopped=speed == 0)
 
 
 def _tasks(titles: list[str], done: bool = False) -> list[dict[str, Any]]:
@@ -401,6 +532,24 @@ def seed_all() -> None:
         }
     )
 
+    for row in FLEET:
+        car_id, _plate, _make, _model, _year, _colour, _odo, status, _driver, detailer, wo, *_rest = row
+        if status not in {"detailing", "pending"} or car_id in {"L9-010", "L9-011", "L9-012"}:
+            continue
+        tasks = REPAIRMAN_TASKS if detailer == "DET-02" else CLEANER_TASKS
+        work_orders.insert(
+            {
+                "work_order_id": wo,
+                "car_id": car_id,
+                "detailer_id": detailer,
+                "reason": "Repair" if detailer == "DET-02" else "Clean",
+                "status": "open",
+                "tasks": _tasks(tasks, done=status == "pending"),
+                "opened_at": "2026-12-22T08:40:00+08:00",
+                "completed_at": None,
+            }
+        )
+
     photo_requests.insert(
         {
             "request_id": "PR-011",
@@ -440,7 +589,7 @@ def seed_all() -> None:
         for row in rows:
             financial_periods.insert(_financial_doc(period, row))
 
-    for row in NOV_FINANCIALS:
+    for row in november_financials():
         financial_periods.insert(_financial_doc("2026-11", row))
         car_id, gross, share, cleaning, servicing, idle_m, insurance, other, margin, margin_pct = row
         if servicing:
@@ -482,7 +631,7 @@ def seed_all() -> None:
             }
         )
 
-    for row in DEC_FINANCIALS:
+    for row in december_financials():
         financial_periods.insert(_financial_doc("2026-12", row))
 
     for car_id, points in TELEMETRY_ROUTES.items():
@@ -675,6 +824,9 @@ def seed_if_empty() -> bool:
     if "2025-01" not in periods:
         reset_demo()
         return True
+    if len(cars) < 30:
+        reset_demo()
+        return True
     return seeded
 
 
@@ -685,7 +837,7 @@ def reset_demo() -> None:
 
 def verify_margin_math() -> list[str]:
     errors = []
-    checks = [("2026-11", NOV_FINANCIALS), ("2026-12", DEC_FINANCIALS), *history_financials()]
+    checks = [("2026-11", november_financials()), ("2026-12", december_financials()), *history_financials()]
     for period, rows in checks:
         for row in rows:
             car_id, gross, share, cleaning, servicing, idle_m, insurance, other, margin, margin_pct = row

@@ -104,6 +104,7 @@ export type StoredChatMessage = {
   photos?: import("./types").PhotoRequest[];
   steps?: import("./types").AgentStep[];
   windows?: import("./types").AgentWindow[];
+  question?: import("./types").AgentQuestion | null;
 };
 
 export function photoUrl(imageRef: string | null | undefined) {

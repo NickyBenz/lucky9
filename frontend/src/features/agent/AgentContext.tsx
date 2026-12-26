@@ -17,6 +17,7 @@ function restoreMessages(sessionId: string, stored: StoredChatMessage[]): ChatMe
       photos: msg.photos || [],
       steps: msg.steps || [],
       windows: msg.windows || [],
+      question: msg.question || null,
     }));
 }
 
@@ -208,6 +209,11 @@ export function AgentProvider({ children }: { children: ReactNode }) {
                 ),
               );
               refresh().catch(() => undefined);
+            }
+            if (event === "question" && data.question) {
+              setMessages((prev) =>
+                prev.map((msg) => (msg.id === assistantId ? { ...msg, question: data.question as ChatMessage["question"] } : msg)),
+              );
             }
             if (event === "photo_evidence") {
               const photos = Array.isArray(data.photos) ? (data.photos as PhotoRequest[]) : [];

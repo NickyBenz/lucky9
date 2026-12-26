@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../../api/client";
 import type { Car, Rental, StatusHistory } from "../../api/types";
 import { Drawer } from "../../components/Drawer";
 import { Modal, ModalActions } from "../../components/Modal";
 import { StatusBadge } from "../../components/StatusBadge";
 import { formatTime, sourceLabel } from "../../lib/format";
-import { ChartCard, DonutChart } from "../../components/charts";
+import { ChartCard, CHART_TOOLTIP, DonutChart } from "../../components/charts";
 import { RentalDrawer } from "../inventory/RentalDrawer";
 import { useFleet } from "../../store/FleetContext";
 import { FleetMap } from "./FleetMap";
@@ -14,7 +15,7 @@ import { FleetMap } from "./FleetMap";
 export function StatusPage() {
   const outlet = useOutletContext<{ askAi?: (prompt: string) => void } | undefined>();
   const ask = outlet?.askAi || (() => undefined);
-  const { allCars: cars, rentals, detailers, drivers, refresh, showToast } = useFleet();
+  const { allCars: cars, stats, rentals, detailers, drivers, refresh, showToast } = useFleet();
   const [view, setView] = useState<"board" | "map">("board");
   const [selected, setSelected] = useState<Car | null>(null);
   const [selectedRental, setSelectedRental] = useState<string | null>(null);
@@ -35,16 +36,27 @@ export function StatusPage() {
     [cars],
   );
 
-  const placeData = useMemo(() => {
-    const onRoad = cars.filter((car) => car.status === "in_use").length + runningRentals.length;
-    const workshop = cars.filter((car) => car.status === "detailing" || car.status === "pending").length;
-    const depot = cars.filter((car) => car.status === "idle").length;
-    return [
-      { name: "On the road", value: onRoad, fill: "#FFFFFF" },
-      { name: "Depot", value: depot, fill: "#A3A3A3" },
-      { name: "Workshop", value: workshop, fill: "#525252" },
-    ];
-  }, [cars, runningRentals.length]);
+  const earningShare = cars.length ? Math.round((columns.in_use.length / cars.length) * 100) : 0;
+  const statusData = useMemo(
+    () => [
+      { name: "Currently earning", value: columns.in_use.length, fill: "#FFFFFF" },
+      { name: "Idle", value: columns.idle.length, fill: "#A3A3A3" },
+      { name: "Servicing", value: columns.detailing.length, fill: "#525252" },
+      { name: "Pending review", value: columns.pending.length, fill: "#D4D4D4" },
+    ],
+    [columns],
+  );
+  const maintenanceData = useMemo(
+    () => [
+      { name: "Cleaning overdue", value: stats?.overdue_cleaning_count ?? cars.filter((car) => car.clean_overdue).length },
+      { name: "Service overdue", value: stats?.overdue_service_count ?? cars.filter((car) => car.service_overdue).length },
+      {
+        name: "Service due soon",
+        value: stats?.service_due_soon?.length ?? cars.filter((car) => car.service_due_soon && !car.service_overdue).length,
+      },
+    ],
+    [cars, stats],
+  );
 
   const openCar = async (car: Car) => {
     setSelected(car);
@@ -72,13 +84,22 @@ export function StatusPage() {
           </div>
         ))}
       </div>
-      <div className="mb-3">
-        <ChartCard title="Where cars are now">
-          <DonutChart
-            center={String(cars.length + runningRentals.length)}
-            caption="On fleet"
-            data={placeData}
-          />
+      <div className="mb-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <ChartCard title="Fleet status" note={`${earningShare}% earning`}>
+          <DonutChart data={statusData} center={`${earningShare}%`} caption="Earning" />
+        </ChartCard>
+        <ChartCard title="Maintenance due">
+          <div className="h-40">
+            <ResponsiveContainer>
+              <BarChart data={maintenanceData} layout="vertical" margin={{ left: 16 }}>
+                <CartesianGrid stroke="rgba(255,255,255,0.06)" horizontal={false} />
+                <XAxis type="number" allowDecimals={false} stroke="#A1A1AA" fontSize={11} />
+                <YAxis type="category" dataKey="name" stroke="#A1A1AA" fontSize={11} width={110} />
+                <Tooltip contentStyle={CHART_TOOLTIP} cursor={{ fill: "rgba(255,255,255,0.04)" }} />
+                <Bar dataKey="value" name="Cars" fill="#FFFFFF" radius={[0, 3, 3, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </ChartCard>
       </div>
       <div className="mb-3 flex items-center gap-2">

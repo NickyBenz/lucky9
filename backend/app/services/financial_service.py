@@ -41,25 +41,58 @@ def resolved_period(period: str | None) -> dict:
     return resolve_period(period or DEFAULT_PERIOD, available_months(), demo_today())
 
 
-def _period_card(period_id: str) -> dict[str, Any]:
-    summary = margins_summary(period_id)
+def _period_card(
+    period_id: str,
+    months: list[str],
+    label: str,
+    rows_by_month: dict[str, list[dict[str, Any]]],
+    rentals: list[dict[str, Any]],
+) -> dict[str, Any]:
+    own_rows = [row for month in months for row in rows_by_month.get(month, [])]
+    own_margin = sum(row["margin"] for row in own_rows)
+    own_revenue = sum(row["company_share"] for row in own_rows)
+    own_by_car: dict[str, int] = {}
+    for row in own_rows:
+        own_by_car[row["car_id"]] = own_by_car.get(row["car_id"], 0) + row["margin"]
+    month_set = set(months)
+    rented_rows = [
+        rental
+        for rental in rentals
+        if rental["status"] != "booked" and (rental.get("starts_at") or "")[:7] in month_set
+    ]
+    rented_margin = sum(rental["margin"] for rental in rented_rows)
+    rented_revenue = sum(rental["company_share"] for rental in rented_rows)
+    loss_making = sum(1 for margin in own_by_car.values() if margin < 0) + sum(1 for rental in rented_rows if rental["margin"] < 0)
     return {
         "id": period_id,
-        "label": summary["period_label"],
-        "own_margin": summary["own_fleet"]["total_margin"],
-        "rented_margin": summary["rented"]["total_margin"],
-        "combined_margin": summary["combined"]["total_margin"],
-        "own_revenue": summary["own_fleet"]["total_company_revenue"],
-        "combined_revenue": summary["combined"]["total_company_revenue"],
-        "loss_making_count": summary["combined"]["loss_making_count"],
+        "label": label,
+        "own_margin": own_margin,
+        "rented_margin": rented_margin,
+        "combined_margin": own_margin + rented_margin,
+        "own_revenue": own_revenue,
+        "combined_revenue": own_revenue + rented_revenue,
+        "loss_making_count": loss_making,
     }
 
 
 def list_periods() -> dict:
-    catalog = period_catalog(available_months(), demo_today())
-    catalog["to_date"] = [_period_card("mtd"), _period_card("ytd")]
-    catalog["month_totals"] = [_period_card(item["id"]) for item in catalog["months"]]
-    catalog["year_totals"] = [_period_card(item["id"]) for item in catalog["years"]]
+    from app.services.rental_service import list_rentals
+
+    months = available_months()
+    today = demo_today()
+    catalog = period_catalog(months, today)
+    rows_by_month: dict[str, list[dict[str, Any]]] = {}
+    for row in list_financial_rows():
+        rows_by_month.setdefault(row["period"], []).append(row)
+    rentals = list_rentals()
+
+    def card(period_id: str) -> dict[str, Any]:
+        resolved = resolve_period(period_id, months, today)
+        return _period_card(resolved["id"], resolved["months"], resolved["label"], rows_by_month, rentals)
+
+    catalog["to_date"] = [card("mtd"), card("ytd")]
+    catalog["month_totals"] = [card(item["id"]) for item in catalog["months"]]
+    catalog["year_totals"] = [card(item["id"]) for item in catalog["years"]]
     return catalog
 
 
@@ -80,8 +113,12 @@ def _recompute(doc: dict[str, Any]) -> dict[str, Any]:
     return doc
 
 
-def _attach_car(doc: dict[str, Any]) -> dict[str, Any]:
-    car = get_enriched_car(doc["car_id"]) or {}
+def _car_lookup() -> dict[str, dict[str, Any]]:
+    return {car["car_id"]: car for car in list_enriched_cars()}
+
+
+def _attach_car(doc: dict[str, Any], cars_by_id: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    car = (cars_by_id or _car_lookup()).get(doc["car_id"]) or {}
     out = dict(doc)
     out["plate"] = car.get("plate")
     out["make"] = car.get("make")
@@ -123,7 +160,8 @@ def period_rows(period: str) -> list[dict[str, Any]]:
     resolved = resolved_period(period)
     if not resolved["months"]:
         raise APIError(f"No financials for {resolved['label']}")
-    return [_attach_car(row) for row in _aggregate_month_rows(resolved["months"])]
+    cars_by_id = _car_lookup()
+    return [_attach_car(row, cars_by_id) for row in _aggregate_month_rows(resolved["months"])]
 
 
 def margins_summary(period: str = DEFAULT_PERIOD) -> dict[str, Any]:
@@ -215,7 +253,7 @@ def car_financials(car_id: str, period: str = DEFAULT_PERIOD) -> dict[str, Any]:
     rows = [row for row in _aggregate_month_rows(resolved["months"]) if row["car_id"] == car["car_id"]]
     if not rows:
         raise NotFoundError(f"No financials for {car_id} in {resolved['label']}")
-    attached = _attach_car(rows[0])
+    attached = _attach_car(rows[0], _car_lookup())
     attached["period"] = resolved["id"]
     attached["period_label"] = resolved["label"]
     attached["cost_log"] = [

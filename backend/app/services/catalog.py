@@ -75,9 +75,11 @@ def list_enriched_cars() -> list[dict[str, Any]]:
 def get_enriched_car(car_id: str) -> dict[str, Any] | None:
     car = cars.get(car_id)
     if not car:
-        # allow plate lookup
+        car = cars.get_by_plate(car_id)
+    if not car:
+        needle = car_id.replace(" ", "").lower()
         for item in cars.list_all():
-            if item["plate"].replace(" ", "").lower() == car_id.replace(" ", "").lower() or item["plate"].lower() == car_id.lower():
+            if item["plate"].replace(" ", "").lower() == needle:
                 car = item
                 break
     if not car:
@@ -98,11 +100,19 @@ def _normalize_task(task: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def work_order_progress(wo: dict[str, Any]) -> dict[str, Any]:
+def work_order_progress(
+    wo: dict[str, Any],
+    photos_by_order: dict[str, list[dict[str, Any]]] | None = None,
+    cars_by_id: dict[str, dict[str, Any]] | None = None,
+    detailers_by_id: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     tasks = [_normalize_task(task) for task in (wo.get("tasks") or [])]
     done = sum(1 for task in tasks if task["status"] == "done")
     pending_tasks = 0
-    photos = photo_requests.list_all({"work_order_id": wo["work_order_id"]})
+    if photos_by_order is not None:
+        photos = photos_by_order.get(wo["work_order_id"], [])
+    else:
+        photos = photo_requests.list_all({"work_order_id": wo["work_order_id"]})
     pending_photos = [p for p in photos if p["status"] == "pending"]
     uploaded_photos = [p for p in photos if p["status"] == "uploaded"]
     out = dict(wo)
@@ -114,10 +124,13 @@ def work_order_progress(wo: dict[str, Any]) -> dict[str, Any]:
     out["pending_photo_count"] = len(pending_photos)
     out["uploaded_photo_count"] = len(uploaded_photos)
     out["photo_requests"] = photos
-    car = cars.get(wo["car_id"])
+    car = (cars_by_id or {}).get(wo["car_id"]) if cars_by_id is not None else cars.get(wo["car_id"])
     car_status = car["status"] if car else None
     out["can_complete"] = wo.get("status") == "open" and car_status == "detailing" and not tasks
-    detailer = detailers.get(wo["detailer_id"]) if wo.get("detailer_id") else None
+    if detailers_by_id is not None:
+        detailer = detailers_by_id.get(wo["detailer_id"]) if wo.get("detailer_id") else None
+    else:
+        detailer = detailers.get(wo["detailer_id"]) if wo.get("detailer_id") else None
     out["plate"] = car["plate"] if car else None
     out["make"] = car["make"] if car else None
     out["model"] = car["model"] if car else None
@@ -131,4 +144,10 @@ def work_order_progress(wo: dict[str, Any]) -> dict[str, Any]:
 
 
 def list_enriched_work_orders(query: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    return [work_order_progress(wo) for wo in work_orders.list_all(query)]
+    orders = work_orders.list_all(query)
+    photos_by_order: dict[str, list[dict[str, Any]]] = {}
+    for photo in photo_requests.list_all():
+        photos_by_order.setdefault(photo["work_order_id"], []).append(photo)
+    cars_by_id = {car["car_id"]: car for car in cars.list_all()}
+    detailers_by_id = {item["detailer_id"]: item for item in detailers.list_all()}
+    return [work_order_progress(wo, photos_by_order, cars_by_id, detailers_by_id) for wo in orders]

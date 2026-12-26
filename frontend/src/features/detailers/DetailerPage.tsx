@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, photoUrl } from "../../api/client";
 import type { Detailer, Task, WorkOrder } from "../../api/types";
+import { ChartCard, DonutChart } from "../../components/charts";
 import { Modal, ModalActions } from "../../components/Modal";
 import { useFleet } from "../../store/FleetContext";
 
@@ -35,6 +36,9 @@ export function DetailerPage() {
   const [reviewNote, setReviewNote] = useState("");
 
   const openOrders = workOrders.filter((order) => order.status === "open");
+  const photosWaiting = openOrders.filter((order) => order.pending_photo_count > 0).length;
+  const photosUploaded = openOrders.filter((order) => order.uploaded_photo_count > 0 && order.pending_photo_count === 0).length;
+  const photosNone = Math.max(openOrders.length - photosWaiting - photosUploaded, 0);
   const idleCars = cars.filter((car) => car.status === "idle");
   const selectedDetailer = detailers.find((detailer) => detailer.detailer_id === detailerId) || detailers[0];
 
@@ -91,6 +95,18 @@ export function DetailerPage() {
         </button>
       </div>
       {error && <div className="rounded-md border border-white/15 bg-white/[0.04] p-2 text-xs text-mute">{error}</div>}
+
+      <ChartCard title="Photo evidence" note={`${openOrders.length} cars in workshop`}>
+        <DonutChart
+          data={[
+            { name: "Waiting for upload", value: photosWaiting, fill: "#FFFFFF" },
+            { name: "Uploaded", value: photosUploaded, fill: "#A3A3A3" },
+            { name: "No photo request", value: photosNone, fill: "#525252" },
+          ]}
+          center={String(photosWaiting)}
+          caption="Waiting"
+        />
+      </ChartCard>
 
       {groups.map(({ detailer, orders }) => (
         <section key={detailer.detailer_id} className="rounded-[8px] bg-surface hairline">

@@ -5,7 +5,6 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { formatDate, km } from "../../lib/format";
 import { useFleet } from "../../store/FleetContext";
 import { CarDrawer } from "./CarDrawer";
-import { InventoryCharts } from "./InventoryCharts";
 import { RentedCars } from "./RentedCars";
 
 const FILTER_FIELDS: Array<{ key: keyof ReturnType<typeof useFleet>["filters"]; label: string }> = [
@@ -23,7 +22,6 @@ export function InventoryPage({ onAsk }: { onAsk?: (prompt: string) => void }) {
   const {
     cars,
     allCars,
-    stats,
     filters,
     setFilters,
     sort,
@@ -65,9 +63,7 @@ export function InventoryPage({ onAsk }: { onAsk?: (prompt: string) => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="px-4 pt-4 text-sm font-semibold text-white">Fleet dashboard</div>
-      <InventoryCharts />
-      <div className="px-4 text-sm font-semibold text-white">Own cars</div>
+      <div className="px-4 pt-4 text-sm font-semibold text-white">Own cars</div>
 
       <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
         {(["", "detailing", "pending", "idle", "in_use"] as const).map((status) => (

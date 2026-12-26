@@ -34,6 +34,42 @@ WRITE_TOOLS = {
 
 MAX_TOOL_ROUNDS = 8
 
+ASK_USER_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "ask_user",
+        "description": (
+            "Ask the user a multiple-choice question when a task cannot continue without their choice. "
+            "Use this instead of listing options in the chat and asking them to type an answer. "
+            "Include every valid option from live data."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "description": "Short question for the user."},
+                "options": {
+                    "type": "array",
+                    "description": "Choices the user can pick. Each item needs a label, and may include a short description.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string"},
+                            "label": {"type": "string"},
+                            "description": {"type": "string"},
+                        },
+                        "required": ["label"],
+                    },
+                },
+                "allow_custom": {
+                    "type": "boolean",
+                    "description": "Whether the user may type a different answer. Defaults to true.",
+                },
+            },
+            "required": ["question", "options"],
+        },
+    },
+}
+
 
 class AgentNotConfigured(RuntimeError):
     pass
@@ -158,7 +194,28 @@ STEP_LABELS = {
     "create_rental": "Starting the rental",
     "log_rental_entry": "Logging the rental entry",
     "update_rental": "Updating the rental",
+    "ask_user": "Waiting for your choice",
 }
+
+
+def _normalize_question(args: dict[str, Any]) -> dict[str, Any]:
+    options = []
+    for index, item in enumerate(args.get("options") or [], start=1):
+        if isinstance(item, str) and item.strip():
+            options.append({"id": str(index), "label": item.strip(), "description": ""})
+        elif isinstance(item, dict) and str(item.get("label") or "").strip():
+            options.append(
+                {
+                    "id": str(item.get("id") or index),
+                    "label": str(item.get("label")).strip(),
+                    "description": str(item.get("description") or "").strip(),
+                }
+            )
+    return {
+        "question": str(args.get("question") or "Which option should I use?").strip(),
+        "options": options[:24],
+        "allow_custom": args.get("allow_custom", True) is not False,
+    }
 
 
 def _step_label(name: str, args: dict[str, Any]) -> str:
@@ -271,6 +328,18 @@ def _run_tool_loop(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) 
                 args = json.loads(tc.function.arguments or "{}")
             except json.JSONDecodeError:
                 args = {}
+            if name == "ask_user":
+                question = _normalize_question(args)
+                working.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": json.dumps({"ok": True, "waiting_for_user": True, "question": question}),
+                    }
+                )
+                yield {"type": "question", "question": question}
+                yield {"type": "_loop_done", "working": working, "question": question}
+                return
             step_id = tc.id
             yield {"type": "step", "id": step_id, "status": "working", "text": _step_label(name, args), "tool": name}
             try:
@@ -341,7 +410,7 @@ def run_chat(
     _client()
 
     try:
-        tools = openai_tools()
+        tools = [*openai_tools(), ASK_USER_TOOL]
     except MCPClientError as exc:
         raise AgentUnavailable(f"AI agent unavailable: the AI service returned an error ({exc}). Please try again.") from exc
 
@@ -364,29 +433,35 @@ def run_chat(
 
     working: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
+    question: dict[str, Any] | None = None
     for event in _run_tool_loop(model_messages, tools):
         if event.get("type") == "_loop_done":
             working = event.get("working") or []
+            question = event.get("question") or question
             continue
         events.append(event)
         yield event
 
-    # If the last assistant message already has content and no pending tool calls, stream it as tokens.
-    last = working[-1] if working else {}
     final_text = ""
-    if last.get("role") == "assistant" and last.get("content") and not last.get("tool_calls"):
-        final_text = last["content"]
-        # Re-stream by yielding the already generated text in small chunks for a live feel,
-        # then we still prefer a true streamed completion when the tool loop ended without content.
-        if final_text:
-            yield {"type": "token", "text": final_text}
+    if question:
+        final_text = question["question"]
+        yield {"type": "token", "text": final_text}
     else:
-        # Ask the model for the final answer with streaming, without tools.
-        collected = []
-        for token in _stream_final(working):
-            collected.append(token)
-            yield {"type": "token", "text": token}
-        final_text = "".join(collected)
+        # If the last assistant message already has content and no pending tool calls, stream it as tokens.
+        last = working[-1] if working else {}
+        if last.get("role") == "assistant" and last.get("content") and not last.get("tool_calls"):
+            final_text = last["content"]
+            # Re-stream by yielding the already generated text in small chunks for a live feel,
+            # then we still prefer a true streamed completion when the tool loop ended without content.
+            if final_text:
+                yield {"type": "token", "text": final_text}
+        else:
+            # Ask the model for the final answer with streaming, without tools.
+            collected = []
+            for token in _stream_final(working):
+                collected.append(token)
+                yield {"type": "token", "text": token}
+            final_text = "".join(collected)
 
     session["messages"].append(
         {
@@ -396,6 +471,7 @@ def run_chat(
             "photos": [photo for e in events if e.get("type") == "photo_evidence" for photo in (e.get("photos") or [])],
             "steps": [e for e in events if e.get("type") == "step" and e.get("status") != "working"],
             "windows": [e.get("window") for e in events if e.get("type") == "window"],
+            "question": question,
             "at": now_iso(),
         }
     )
