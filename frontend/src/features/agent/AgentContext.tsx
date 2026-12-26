@@ -1,7 +1,24 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { streamChat } from "../../api/client";
+import { api, streamChat, type StoredChatMessage } from "../../api/client";
 import type { AgentStep, AgentWindow, ChatMessage, PhotoRequest } from "../../api/types";
 import { useFleet } from "../../store/FleetContext";
+
+const SESSION_KEY = "lucky9.agent.session";
+const CLEARED_KEY = "lucky9.agent.cleared";
+
+function restoreMessages(sessionId: string, stored: StoredChatMessage[]): ChatMessage[] {
+  return stored
+    .filter((msg) => msg.role === "user" || msg.role === "assistant")
+    .map((msg, index) => ({
+      id: `${sessionId}-${index}`,
+      role: msg.role,
+      content: msg.content || "",
+      pills: (msg.action_pills || []).map((pill) => ({ text: String(pill.text || ""), ok: Boolean(pill.ok) })),
+      photos: msg.photos || [],
+      steps: msg.steps || [],
+      windows: msg.windows || [],
+    }));
+}
 
 function mergePhotos(existing: PhotoRequest[] | undefined, incoming: PhotoRequest[]) {
   const map = new Map<string, PhotoRequest>();
@@ -28,15 +45,26 @@ function mergeStep(existing: AgentStep[] | undefined, incoming: AgentStep) {
   return next;
 }
 
+export interface ChatSummary {
+  session_id: string;
+  title: string;
+  updated_at?: string;
+  message_count: number;
+}
+
 interface AgentState {
   messages: ChatMessage[];
   input: string;
   busy: boolean;
   chatError: string | null;
   lastFailed: string | null;
+  sessionId: string | null;
+  chats: ChatSummary[];
   setInput: (value: string) => void;
   send: (text: string) => Promise<void>;
   resetConversation: () => void;
+  openChat: (sessionId: string) => Promise<void>;
+  refreshChats: () => Promise<void>;
   page: string;
   setPage: (page: string) => void;
 }
@@ -49,9 +77,46 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [chats, setChats] = useState<ChatSummary[]>([]);
   const [chatError, setChatError] = useState<string | null>(null);
   const [lastFailed, setLastFailed] = useState<string | null>(null);
   const [page, setPage] = useState("inventory");
+
+  const refreshChats = useCallback(async () => {
+    try {
+      const res = await api.chatSessions();
+      setChats(res.sessions || []);
+    } catch {
+      /* keep the last known list */
+    }
+  }, []);
+
+  const openChat = useCallback(async (nextId: string) => {
+    const session = await api.chatSession(nextId);
+    if (!session.session_id) return;
+    setSessionId(session.session_id);
+    setMessages(restoreMessages(session.session_id, session.messages || []));
+    setChatError(null);
+    setLastFailed(null);
+    localStorage.setItem(SESSION_KEY, session.session_id);
+    localStorage.removeItem(CLEARED_KEY);
+  }, []);
+
+  useEffect(() => {
+    const cleared = localStorage.getItem(CLEARED_KEY) === "1";
+    const saved = localStorage.getItem(SESSION_KEY);
+    const load = saved ? api.chatSession(saved) : cleared ? Promise.resolve({ session_id: null, messages: [] }) : api.latestChatSession();
+    load
+      .then((session) => {
+        if (!session.session_id || session.messages.length === 0) return;
+        setSessionId(session.session_id);
+        setMessages(restoreMessages(session.session_id, session.messages));
+        localStorage.setItem(SESSION_KEY, session.session_id);
+        localStorage.removeItem(CLEARED_KEY);
+      })
+      .catch(() => undefined);
+    refreshChats().catch(() => undefined);
+  }, [refreshChats]);
 
   useEffect(() => {
     const es = new EventSource("/api/v1/events");
@@ -79,7 +144,10 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     setSessionId(null);
     setChatError(null);
     setLastFailed(null);
-  }, []);
+    localStorage.removeItem(SESSION_KEY);
+    localStorage.setItem(CLEARED_KEY, "1");
+    refreshChats().catch(() => undefined);
+  }, [refreshChats]);
 
   const send = useCallback(
     async (text: string) => {
@@ -103,7 +171,12 @@ export function AgentProvider({ children }: { children: ReactNode }) {
             page,
           },
           (event, data) => {
-            if (event === "session" && data.session_id) setSessionId(String(data.session_id));
+            if (event === "session" && data.session_id) {
+              const nextId = String(data.session_id);
+              setSessionId(nextId);
+              localStorage.setItem(SESSION_KEY, nextId);
+              localStorage.removeItem(CLEARED_KEY);
+            }
             if (event === "token") {
               setMessages((prev) =>
                 prev.map((msg) => (msg.id === assistantId ? { ...msg, content: msg.content + String(data.text || "") } : msg)),
@@ -161,9 +234,10 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         setMessages((prev) => prev.map((msg) => (msg.id === assistantId ? { ...msg, error: true, content: messageText } : msg)));
       } finally {
         setBusy(false);
+        refreshChats().catch(() => undefined);
       }
     },
-    [applyUiAction, busy, filters, page, period, refresh, selectedCarId, sessionId],
+    [applyUiAction, busy, filters, page, period, refresh, refreshChats, selectedCarId, sessionId],
   );
 
   const value = useMemo(
@@ -173,13 +247,17 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       busy,
       chatError,
       lastFailed,
+      sessionId,
+      chats,
       setInput,
       send,
       resetConversation,
+      openChat,
+      refreshChats,
       page,
       setPage,
     }),
-    [messages, input, busy, chatError, lastFailed, send, resetConversation, page],
+    [messages, input, busy, chatError, lastFailed, sessionId, chats, send, resetConversation, openChat, refreshChats, page],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

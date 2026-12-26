@@ -102,13 +102,14 @@ def _photo_requests_from_payload(payload: dict[str, Any]) -> list[dict[str, Any]
     return unique
 
 
-def _load_session(session_id: str | None) -> dict[str, Any]:
+def _load_session(session_id: str | None, kind: str = "chat") -> dict[str, Any]:
     if session_id:
         existing = chat_sessions.get(session_id)
         if existing:
+            existing.setdefault("kind", kind)
             return existing
     sid = session_id or str(uuid.uuid4())
-    doc = {"session_id": sid, "messages": [], "created_at": now_iso(), "updated_at": now_iso()}
+    doc = {"session_id": sid, "kind": kind, "messages": [], "created_at": now_iso(), "updated_at": now_iso()}
     chat_sessions.save(doc)
     return doc
 
@@ -180,8 +181,6 @@ def _windows_from_payload(name: str, payload: dict[str, Any]) -> list[dict[str, 
     for item in payload.get("cars") or []:
         if isinstance(item, dict) and item.get("car_id") and not item.get("rented"):
             add("car", item["car_id"], f"{item['car_id']} · {item.get('plate') or ''}".strip(" ·"), f"/?car={item['car_id']}", item)
-            if len([w for w in windows if w["kind"] == "car"]) >= 4:
-                break
     work_order = payload.get("work_order")
     if isinstance(work_order, dict) and work_order.get("work_order_id"):
         add(
@@ -197,8 +196,6 @@ def _windows_from_payload(name: str, payload: dict[str, Any]) -> list[dict[str, 
     for item in payload.get("rentals") or []:
         if isinstance(item, dict) and item.get("rental_id"):
             add("rental", item["rental_id"], f"{item['rental_id']} · {item.get('plate') or ''}".strip(" ·"), f"/?rental={item['rental_id']}", item)
-            if len([w for w in windows if w["kind"] == "rental"]) >= 4:
-                break
     photos = _photo_requests_from_payload(payload)
     for photo in photos[:4]:
         add("photo", photo.get("request_id"), photo.get("prompt") or photo.get("request_id"), "/detailers", photo)
@@ -335,8 +332,9 @@ def run_chat(
     selected_car_id: str | None = None,
     period: str | None = None,
     page: str | None = None,
+    kind: str = "chat",
 ) -> Iterator[dict[str, Any]]:
-    session = _load_session(session_id)
+    session = _load_session(session_id, kind=kind)
     yield {"type": "session", "session_id": session["session_id"]}
 
     _client()
@@ -406,7 +404,7 @@ def run_chat(
 
 def run_oneshot(prompt: str, **context: Any) -> str:
     chunks: list[str] = []
-    for event in run_chat(prompt, session_id=str(uuid.uuid4()), **context):
+    for event in run_chat(prompt, session_id=str(uuid.uuid4()), kind="oneshot", **context):
         if event.get("type") == "token":
             chunks.append(event.get("text") or "")
         elif event.get("type") == "error":

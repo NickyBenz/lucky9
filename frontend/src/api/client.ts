@@ -87,6 +87,22 @@ export const api = {
   agentStatus: () => request<{ configured: boolean; model: string }>("/agent/status"),
   carDescription: (payload: Record<string, unknown>) =>
     request<{ description: string }>("/agent/car-description", { method: "POST", body: JSON.stringify(payload) }),
+  chatSessions: () =>
+    request<{ sessions: Array<{ session_id: string; title: string; updated_at?: string; message_count: number }> }>("/agent/sessions"),
+  chatSession: (sessionId: string) =>
+    request<{ session_id: string | null; messages: StoredChatMessage[] }>(`/agent/sessions/${sessionId}`),
+  latestChatSession: () => request<{ session_id: string | null; messages: StoredChatMessage[] }>("/agent/sessions/latest"),
+  resetChat: (sessionId: string) =>
+    request("/agent/reset-chat", { method: "POST", body: JSON.stringify({ session_id: sessionId }) }),
+};
+
+export type StoredChatMessage = {
+  role: "user" | "assistant";
+  content?: string;
+  action_pills?: Array<{ text?: string; ok?: boolean }>;
+  photos?: import("./types").PhotoRequest[];
+  steps?: import("./types").AgentStep[];
+  windows?: import("./types").AgentWindow[];
 };
 
 export function photoUrl(imageRef: string | null | undefined) {

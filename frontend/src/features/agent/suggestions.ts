@@ -1,33 +1,16 @@
-import type { Car, InventoryStats, Rental, WorkOrder } from "../../api/types";
-
-export function liveSuggestions({
-  cars,
-  stats,
-  rentals,
-  workOrders,
-  page,
-}: {
-  cars: Car[];
-  stats: InventoryStats | null;
-  rentals: Rental[];
-  workOrders: WorkOrder[];
-  page: string;
-}) {
-  const items: string[] = [];
-  const overdueIdle = cars.find((car) => car.clean_overdue && car.status === "idle");
-  if (overdueIdle) items.push(`${overdueIdle.car_id} is overdue for a clean. Send it to a detailer`);
-  const losingRental = rentals.find((rental) => rental.status !== "booked" && rental.margin < 0);
-  if (losingRental) items.push("Which rented cars haven't covered their cost?");
-  const pendingPhoto = workOrders.find((wo) => wo.status === "open" && wo.pending_photo_count > 0);
-  if (pendingPhoto) items.push(`Show photo evidence for ${pendingPhoto.car_id}`);
-  if (stats?.overdue_service_count) items.push("Which cars are overdue for servicing?");
-  if (page === "margin") {
-    items.push("Which cars lost money in November 2026?");
-    items.push("Compare own fleet margin with rented cars");
-  } else {
-    items.push("Summarize the fleet");
-    items.push("Which cars lost money in November 2026?");
-  }
-  items.push("List the rented cars that are running now");
-  return Array.from(new Set(items)).slice(0, 6);
-}
+export const AGENT_TEMPLATES = [
+  "Send a car to detailer",
+  "Give me all overdue cars",
+  "Give me all cleaning overdue cars",
+  "Give me all servicing overdue cars",
+  "Where are the cars?",
+  "What is the status of every car?",
+  "List the idle cars",
+  "List the cars currently earning",
+  "List the cars with detailers",
+  "List the cars pending review",
+  "Show photo evidence for a pending car",
+  "List the rented cars that are running",
+  "Which rented cars haven't covered their cost?",
+  "Summarize the fleet",
+];

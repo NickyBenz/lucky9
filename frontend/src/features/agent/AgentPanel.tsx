@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowUp, ArrowUpRight, Check, Loader2, Plus, X } from "lucide-react";
+import { AlertCircle, ArrowUp, ArrowUpRight, Check, History, Loader2, Plus, X } from "lucide-react";
 import { photoUrl } from "../../api/client";
 import type { ChatMessage, PhotoRequest } from "../../api/types";
 import { L9Mark } from "../../components/L9Mark";
@@ -7,7 +7,21 @@ import { MarkdownContent } from "../../components/MarkdownContent";
 import { useFleet } from "../../store/FleetContext";
 import { useAgent } from "./AgentContext";
 import { AgentWindows } from "./AgentWindows";
-import { liveSuggestions } from "./suggestions";
+import { ServicingComposer, wantsServicingPicker } from "./ServicingComposer";
+import { AGENT_TEMPLATES } from "./suggestions";
+
+function chatTime(value?: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Hong_Kong",
+  });
+}
 
 function PhotoEvidenceCard({ photo, onOpen }: { photo: PhotoRequest; onOpen: (src: string) => void }) {
   const uploaded = photo.status === "uploaded" && photo.image_ref;
@@ -44,12 +58,17 @@ export function AgentConversation({
   showClose?: boolean;
   onClose?: () => void;
 }) {
-  const { allCars, stats, rentals, workOrders } = useFleet();
-  const { messages, input, setInput, busy, chatError, lastFailed, send, resetConversation, page } = useAgent();
+  const { allCars, detailers } = useFleet();
+  const { messages, input, setInput, busy, chatError, lastFailed, send, resetConversation, chats, sessionId, openChat, refreshChats } = useAgent();
   const [lightbox, setLightbox] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [servicingOpen, setServicingOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const starters = liveSuggestions({ cars: allCars, stats, rentals, workOrders, page });
+  const ask = (text: string) => {
+    setServicingOpen(wantsServicingPicker(text));
+    return send(text);
+  };
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
@@ -69,17 +88,33 @@ export function AgentConversation({
           <span className="truncate text-sm font-semibold tracking-tight text-white">Lucky9 Agent</span>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {messages.length > 0 && (
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] text-mute transition hover:border-white/25 hover:text-white"
-              onClick={resetConversation}
-              title="Start a new chat"
-            >
-              <Plus size={12} />
-              New chat
-            </button>
-          )}
+          <button
+            type="button"
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] transition ${
+              historyOpen ? "border-white/30 bg-white/[0.08] text-white" : "border-white/10 bg-white/[0.04] text-mute hover:border-white/25 hover:text-white"
+            }`}
+            onClick={() => {
+              setHistoryOpen((open) => !open);
+              refreshChats().catch(() => undefined);
+            }}
+            title="Chat history"
+          >
+            <History size={12} />
+            Chats
+          </button>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] text-mute transition hover:border-white/25 hover:text-white"
+            onClick={() => {
+              resetConversation();
+              setHistoryOpen(false);
+              setServicingOpen(false);
+            }}
+            title="Start a new chat"
+          >
+            <Plus size={12} />
+            New chat
+          </button>
           {showClose && onClose && (
             <button
               type="button"
@@ -95,6 +130,36 @@ export function AgentConversation({
         </div>
       </header>
 
+      {historyOpen && (
+        <div className="max-h-56 shrink-0 overflow-y-auto border-b border-white/10 px-3 py-2">
+          <div className="px-1 pb-1.5 text-[10.5px] font-medium uppercase tracking-wider text-faint">Chat history</div>
+          {chats.length === 0 ? (
+            <div className="px-1 py-2 text-xs text-mute">No chats yet.</div>
+          ) : (
+            <div className="space-y-1">
+              {chats.map((chat) => (
+                <button
+                  key={chat.session_id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    openChat(chat.session_id)
+                      .then(() => setHistoryOpen(false))
+                      .catch(() => undefined);
+                  }}
+                  className={`flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left transition ${
+                    chat.session_id === sessionId ? "bg-white/[0.08] text-white" : "text-mute hover:bg-white/[0.04] hover:text-white"
+                  }`}
+                >
+                  <span className="min-w-0 truncate text-xs">{chat.title}</span>
+                  <span className="shrink-0 text-[10.5px] text-faint">{chatTime(chat.updated_at)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <div ref={scroller} className="flex-1 overflow-y-auto px-3.5 py-4">
         {messages.length === 0 ? (
           <div className="flex h-full flex-col justify-between gap-4">
@@ -106,15 +171,15 @@ export function AgentConversation({
                 </p>
               </div>
               <div className="space-y-1.5">
-                <div className="text-[10.5px] font-medium uppercase tracking-wider text-faint">Suggested messages</div>
+                <div className="text-[10.5px] font-medium uppercase tracking-wider text-faint">Templates</div>
                 <div className="space-y-1.5">
-                  {starters.map((chip) => (
+                  {AGENT_TEMPLATES.map((chip) => (
                     <button
                       key={chip}
                       type="button"
                       disabled={busy}
                       className="group flex w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#161616] px-3 py-2 text-left text-xs text-[#D4D4D4] transition hover:border-white/20 hover:bg-[#1F1F1F] hover:text-white disabled:opacity-50"
-                      onClick={() => send(chip)}
+                      onClick={() => ask(chip)}
                     >
                       <span>{chip}</span>
                       <ArrowUpRight size={13} className="shrink-0 text-faint transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-white" />
@@ -134,7 +199,7 @@ export function AgentConversation({
                 isLast={idx === messages.length - 1}
                 chatError={chatError}
                 lastFailed={lastFailed}
-                onRetry={send}
+                onRetry={ask}
                 onOpenPhoto={setLightbox}
               />
             ))}
@@ -143,15 +208,27 @@ export function AgentConversation({
       </div>
 
       <div className="shrink-0 border-t border-white/10 bg-[#0D0D0D] p-3">
+        {servicingOpen && (
+          <ServicingComposer
+            cars={allCars}
+            detailers={detailers}
+            busy={busy}
+            onCancel={() => setServicingOpen(false)}
+            onSend={(prompt) => {
+              setServicingOpen(false);
+              send(prompt).catch(() => undefined);
+            }}
+          />
+        )}
         {messages.length > 0 && (
           <div className="no-scrollbar mb-2 flex gap-1.5 overflow-x-auto pb-0.5">
-            {starters.slice(0, 4).map((chip) => (
+            {AGENT_TEMPLATES.map((chip) => (
               <button
                 key={chip}
                 type="button"
                 disabled={busy}
                 className="shrink-0 rounded-full border border-white/10 bg-[#161616] px-2.5 py-1 text-[11px] text-mute transition hover:border-white/25 hover:text-white disabled:opacity-40"
-                onClick={() => send(chip)}
+                onClick={() => ask(chip)}
               >
                 {chip}
               </button>
@@ -162,7 +239,7 @@ export function AgentConversation({
           className="rounded-xl border border-white/15 bg-[#161616] p-2 transition focus-within:border-white/35"
           onSubmit={(e) => {
             e.preventDefault();
-            send(input);
+            ask(input);
           }}
         >
           <textarea
@@ -175,7 +252,7 @@ export function AgentConversation({
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
-                send(input);
+                ask(input);
               }
             }}
             rows={1}

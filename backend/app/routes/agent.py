@@ -150,10 +150,46 @@ def margin_narrative():
         return jsonify(payload), code
 
 
+def _public_session(session: dict | None):
+    if not session:
+        return jsonify({"session_id": None, "messages": []})
+    return jsonify(
+        {
+            "session_id": session.get("session_id"),
+            "messages": session.get("messages") or [],
+            "updated_at": session.get("updated_at"),
+        }
+    )
+
+
+@bp.get("/agent/sessions")
+def list_sessions():
+    return jsonify({"sessions": chat_sessions.list_chats()})
+
+
+@bp.get("/agent/sessions/latest")
+def latest_session():
+    return _public_session(chat_sessions.latest_chat())
+
+
+@bp.get("/agent/sessions/<session_id>")
+def get_session(session_id: str):
+    return _public_session(chat_sessions.get(session_id))
+
+
 @bp.post("/agent/reset-chat")
 def reset_chat():
     payload = request.get_json(silent=True) or {}
     session_id = payload.get("session_id")
     if session_id:
-        chat_sessions.save({"session_id": session_id, "messages": [], "created_at": "", "updated_at": ""})
+        existing = chat_sessions.get(session_id) or {}
+        chat_sessions.save(
+            {
+                "session_id": session_id,
+                "kind": existing.get("kind") or "chat",
+                "messages": [],
+                "created_at": existing.get("created_at") or "",
+                "updated_at": "",
+            }
+        )
     return jsonify({"ok": True})
